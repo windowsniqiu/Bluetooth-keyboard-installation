@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -94,25 +95,27 @@ fun KeyboardScreen(
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val availableW = maxWidth
         val availableH = maxHeight
-        val isLandscape = availableW > availableH && availableH < 520.dp
+        val isLandscape = availableW > availableH
         val isCompactH = availableH < 540.dp
 
         val outerPadH = if (availableW < 360.dp) 6.dp else 8.dp
-        val outerPadV = if (isCompactH) 4.dp else 8.dp
-        val sectionGap = if (isCompactH) 5.dp else 8.dp
-        val hGap = if (availableW < 350.dp) 3.dp else 4.dp
+        val outerPadV = if (isLandscape) 4.dp else if (isCompactH) 4.dp else 8.dp
+        val sectionGap = if (isLandscape) 4.dp else if (isCompactH) 5.dp else 8.dp
+        val hGap = if (availableW < 350.dp) 3.dp else if (isLandscape) 5.dp else 4.dp
         val rowCount = if (state.layoutMode == KeyboardLayoutMode.NUMPAD) 5 else 6
-        val vGap = if (isCompactH) 4.dp else 6.dp
-        val deckPadV = if (isCompactH) 5.dp else 7.dp
+        val vGap = if (isLandscape) 4.dp else if (isCompactH) 4.dp else 6.dp
+        val deckPadV = if (isLandscape) 4.dp else if (isCompactH) 5.dp else 7.dp
 
         CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
             if (isLandscape) {
-                val topBarH = 38.dp
+                val topBarH = if (availableH < 320.dp) 34.dp else 38.dp
                 val nonDeckH = outerPadV * 2 + sectionGap + topBarH
                 val remainingDeckH = (availableH - nonDeckH).coerceAtLeast(0.dp)
                 val rawKeyH = (remainingDeckH - deckPadV * 2 - vGap * (rowCount - 1)) / rowCount
-                val needsScroll = rawKeyH < 26.dp
-                val keyHeight = rawKeyH.coerceIn(26.dp, 46.dp)
+                val needsScroll = rawKeyH < 24.dp
+                val estimatedKeyH = rawKeyH.coerceIn(26.dp, 50.dp)
+                val maxDeckH = (estimatedKeyH * rowCount) + vGap * (rowCount - 1) + deckPadV * 2
+                val showInlineMedia = availableW >= 620.dp
 
                 Column(
                     modifier = Modifier
@@ -125,7 +128,7 @@ fun KeyboardScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(topBarH),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         CompactQuickTextBar(
@@ -137,28 +140,59 @@ fun KeyboardScreen(
                                 performHaptic()
                                 onSendQuickText()
                             },
-                            modifier = Modifier.weight(1.1f)
+                            modifier = Modifier.weight(1.05f)
                         )
                         CompactLayoutSegmentedBar(
                             selectedMode = state.layoutMode,
                             height = topBarH,
+                            compactLabels = availableW < 680.dp,
                             onSelect = onLayoutModeChange,
                             modifier = Modifier.weight(0.95f)
                         )
+                        if (showInlineMedia) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.surface,
+                                shape = MaterialTheme.shapes.small,
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.small)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxHeight().padding(horizontal = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    CompactLandscapeMediaIcon(Icons.Filled.PlayArrow, "播放或暂停") {
+                                        performHaptic(); onTapConsumerKey(HidKeyCodes.CONSUMER_PLAY_PAUSE)
+                                    }
+                                    CompactLandscapeMediaIcon(Icons.AutoMirrored.Filled.VolumeDown, "音量减") {
+                                        performHaptic(); onTapConsumerKey(HidKeyCodes.CONSUMER_VOLUME_DOWN)
+                                    }
+                                    CompactLandscapeMediaIcon(Icons.AutoMirrored.Filled.VolumeUp, "音量加") {
+                                        performHaptic(); onTapConsumerKey(HidKeyCodes.CONSUMER_VOLUME_UP)
+                                    }
+                                }
+                            }
+                        }
                     }
 
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .then(if (needsScroll) Modifier else Modifier.weight(1f)),
+                            .then(
+                                if (needsScroll) {
+                                    Modifier.height(maxDeckH)
+                                } else {
+                                    Modifier.weight(1f)
+                                }
+                            ),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        // Left vertical modifier column in landscape so 6-row deck fits without vertical scroll
+                        val modWidth = if (availableW >= 680.dp) 74.dp else 62.dp
                         Column(
                             modifier = Modifier
-                                .width(68.dp)
-                                .then(if (needsScroll) Modifier.height((keyHeight * rowCount) + vGap * (rowCount - 1) + deckPadV * 2) else Modifier.fillMaxHeight()),
-                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                                .width(modWidth)
+                                .fillMaxHeight(),
+                            verticalArrangement = Arrangement.spacedBy(vGap)
                         ) {
                             ModifierKeyPill(
                                 label = "Ctrl",
@@ -196,7 +230,9 @@ fun KeyboardScreen(
 
                         KeyboardDeckContainer(
                             layoutMode = state.layoutMode,
-                            keyHeight = keyHeight,
+                            fillHeightRows = !needsScroll,
+                            fixedKeyHeight = estimatedKeyH,
+                            estimatedKeyHeight = estimatedKeyH,
                             hGap = hGap,
                             vGap = vGap,
                             deckPadV = deckPadV,
@@ -206,12 +242,13 @@ fun KeyboardScreen(
                             },
                             modifier = Modifier
                                 .weight(1f)
-                                .then(if (needsScroll) Modifier else Modifier.fillMaxHeight())
+                                .fillMaxHeight()
+                                .heightIn(max = maxDeckH)
                         )
                     }
                 }
             } else {
-                // Portrait / Tall Window: Compute exact key height so entire keyboard fits on screen
+                // Portrait / Tall Window: Adaptive sizing so all rows fit viewport without scrolling
                 val quickTextH = if (isCompactH) 38.dp else 44.dp
                 val modH = if (isCompactH) 34.dp else 40.dp
                 val layoutBarH = if (isCompactH) 32.dp else 36.dp
@@ -221,6 +258,7 @@ fun KeyboardScreen(
                 val rawKeyH = (remainingDeckH - deckPadV * 2 - vGap * (rowCount - 1)) / rowCount
                 val needsScroll = rawKeyH < 28.dp
                 val keyHeight = rawKeyH.coerceIn(28.dp, 50.dp)
+                val maxDeckH = (keyHeight * rowCount) + vGap * (rowCount - 1) + deckPadV * 2
 
                 Column(
                     modifier = Modifier
@@ -284,6 +322,7 @@ fun KeyboardScreen(
                     CompactLayoutSegmentedBar(
                         selectedMode = state.layoutMode,
                         height = layoutBarH,
+                        compactLabels = false,
                         onSelect = onLayoutModeChange,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -324,7 +363,9 @@ fun KeyboardScreen(
 
                     KeyboardDeckContainer(
                         layoutMode = state.layoutMode,
-                        keyHeight = keyHeight,
+                        fillHeightRows = !needsScroll,
+                        fixedKeyHeight = keyHeight,
+                        estimatedKeyHeight = keyHeight,
                         hGap = hGap,
                         vGap = vGap,
                         deckPadV = deckPadV,
@@ -332,11 +373,42 @@ fun KeyboardScreen(
                             performHaptic()
                             onTapKey(usage, lbl)
                         },
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(
+                                if (needsScroll) {
+                                    Modifier.height(maxDeckH)
+                                } else {
+                                    Modifier.weight(1f).heightIn(max = maxDeckH)
+                                }
+                            )
                     )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun CompactLandscapeMediaIcon(
+    icon: ImageVector,
+    description: String,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxHeight()
+            .clip(RoundedCornerShape(4.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 7.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = description,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(17.dp)
+        )
     }
 }
 
@@ -395,7 +467,7 @@ private fun CompactQuickTextBar(
             onClick = onSend,
             enabled = text.isNotEmpty() && !isSending,
             shape = MaterialTheme.shapes.small,
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
             modifier = Modifier
                 .fillMaxHeight()
                 .testTag("send_quick_text_button")
@@ -403,7 +475,7 @@ private fun CompactQuickTextBar(
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.Send,
                 contentDescription = "发送文本",
-                modifier = Modifier.size(15.dp)
+                modifier = Modifier.size(14.dp)
             )
             Spacer(Modifier.width(4.dp))
             Text(
@@ -419,16 +491,26 @@ private fun CompactQuickTextBar(
 private fun CompactLayoutSegmentedBar(
     selectedMode: KeyboardLayoutMode,
     height: Dp,
+    compactLabels: Boolean,
     onSelect: (KeyboardLayoutMode) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Row(
         modifier = modifier.height(height),
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         KeyboardLayoutMode.entries.forEach { mode ->
             val selected = selectedMode == mode
             val shape = RoundedCornerShape(6.dp)
+            val displayText = if (compactLabels) {
+                when (mode) {
+                    KeyboardLayoutMode.QWERTY -> "主键盘"
+                    KeyboardLayoutMode.NAV_FUNC -> "功能"
+                    KeyboardLayoutMode.NUMPAD -> "数字"
+                }
+            } else {
+                mode.title
+            }
             Surface(
                 shape = shape,
                 color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
@@ -446,7 +528,7 @@ private fun CompactLayoutSegmentedBar(
             ) {
                 Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 4.dp)) {
                     Text(
-                        text = mode.title,
+                        text = displayText,
                         style = MaterialTheme.typography.labelMedium,
                         color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
@@ -461,7 +543,9 @@ private fun CompactLayoutSegmentedBar(
 @Composable
 private fun KeyboardDeckContainer(
     layoutMode: KeyboardLayoutMode,
-    keyHeight: Dp,
+    fillHeightRows: Boolean,
+    fixedKeyHeight: Dp,
+    estimatedKeyHeight: Dp,
     hGap: Dp,
     vGap: Dp,
     deckPadV: Dp,
@@ -474,22 +558,32 @@ private fun KeyboardDeckContainer(
         modifier = modifier
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.medium)
     ) {
-        Box(modifier = Modifier.padding(horizontal = 5.dp, vertical = deckPadV)) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 5.dp, vertical = deckPadV)
+        ) {
             when (layoutMode) {
                 KeyboardLayoutMode.QWERTY -> QwertyKeyboardDeck(
-                    keyHeight = keyHeight,
+                    fillHeightRows = fillHeightRows,
+                    fixedKeyHeight = fixedKeyHeight,
+                    estimatedKeyHeight = estimatedKeyHeight,
                     hGap = hGap,
                     vGap = vGap,
                     onTapKey = onTapKey
                 )
                 KeyboardLayoutMode.NAV_FUNC -> FunctionNavigationDeck(
-                    keyHeight = keyHeight,
+                    fillHeightRows = fillHeightRows,
+                    fixedKeyHeight = fixedKeyHeight,
+                    estimatedKeyHeight = estimatedKeyHeight,
                     hGap = hGap,
                     vGap = vGap,
                     onTapKey = onTapKey
                 )
                 KeyboardLayoutMode.NUMPAD -> NumpadDeck(
-                    keyHeight = keyHeight,
+                    fillHeightRows = fillHeightRows,
+                    fixedKeyHeight = fixedKeyHeight,
+                    estimatedKeyHeight = estimatedKeyHeight,
                     hGap = hGap,
                     vGap = vGap,
                     onTapKey = onTapKey
@@ -575,7 +669,7 @@ private fun ModifierKeyPill(
 @Composable
 private fun KeycapButton(
     label: String,
-    keyHeight: Dp,
+    estimatedKeyHeight: Dp,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     isModifierStyle: Boolean = false,
@@ -590,7 +684,7 @@ private fun KeycapButton(
     }
     val shape = RoundedCornerShape(6.dp)
     val fontSize = when {
-        keyHeight < 34.dp -> 11.sp
+        estimatedKeyHeight < 34.dp -> 11.sp
         label.length > 2 -> 11.sp
         else -> 13.sp
     }
@@ -599,7 +693,6 @@ private fun KeycapButton(
         shape = shape,
         color = bgColor,
         modifier = modifier
-            .height(keyHeight)
             .clip(shape)
             .border(1.dp, MaterialTheme.colorScheme.outline, shape)
             .clickable(
@@ -619,7 +712,7 @@ private fun KeycapButton(
                     imageVector = icon,
                     contentDescription = label,
                     tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(if (keyHeight < 34.dp) 14.dp else 16.dp)
+                    modifier = Modifier.size(if (estimatedKeyHeight < 34.dp) 14.dp else 16.dp)
                 )
             } else {
                 Text(
@@ -638,7 +731,9 @@ private fun KeycapButton(
 
 @Composable
 private fun QwertyKeyboardDeck(
-    keyHeight: Dp,
+    fillHeightRows: Boolean,
+    fixedKeyHeight: Dp,
+    estimatedKeyHeight: Dp,
     hGap: Dp,
     vGap: Dp,
     onTapKey: (Int, String) -> Unit
@@ -681,71 +776,77 @@ private fun QwertyKeyboardDeck(
         "M" to HidKeyCodes.KEY_M, "," to HidKeyCodes.KEY_COMMA, "." to HidKeyCodes.KEY_DOT
     )
 
-    Column(verticalArrangement = Arrangement.spacedBy(vGap)) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(hGap)) {
+    Column(
+        modifier = if (fillHeightRows) Modifier.fillMaxSize() else Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(vGap)
+    ) {
+        val rowMod = if (fillHeightRows) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth().height(fixedKeyHeight)
+        val keyHMod = Modifier.fillMaxHeight()
+
+        Row(modifier = rowMod, horizontalArrangement = Arrangement.spacedBy(hGap)) {
             quickTopRow.forEach { spec ->
                 KeycapButton(
                     label = spec.label,
-                    keyHeight = keyHeight,
+                    estimatedKeyHeight = estimatedKeyHeight,
                     isModifierStyle = spec.isModifierStyle,
                     onClick = { onTapKey(spec.usageId, spec.label) },
-                    modifier = Modifier.weight(spec.weight)
+                    modifier = keyHMod.weight(spec.weight)
                 )
             }
         }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(hGap)) {
+        Row(modifier = rowMod, horizontalArrangement = Arrangement.spacedBy(hGap)) {
             numRow.forEach { (lbl, code) ->
-                KeycapButton(label = lbl, keyHeight = keyHeight, onClick = { onTapKey(code, lbl) }, modifier = Modifier.weight(1f))
+                KeycapButton(label = lbl, estimatedKeyHeight = estimatedKeyHeight, onClick = { onTapKey(code, lbl) }, modifier = keyHMod.weight(1f))
             }
         }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(hGap)) {
+        Row(modifier = rowMod, horizontalArrangement = Arrangement.spacedBy(hGap)) {
             row1.forEach { (lbl, code) ->
-                KeycapButton(label = lbl, keyHeight = keyHeight, onClick = { onTapKey(code, lbl) }, modifier = Modifier.weight(1f))
+                KeycapButton(label = lbl, estimatedKeyHeight = estimatedKeyHeight, onClick = { onTapKey(code, lbl) }, modifier = keyHMod.weight(1f))
             }
         }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(hGap)) {
+        Row(modifier = rowMod, horizontalArrangement = Arrangement.spacedBy(hGap)) {
             row2.forEach { (lbl, code) ->
-                KeycapButton(label = lbl, keyHeight = keyHeight, onClick = { onTapKey(code, lbl) }, modifier = Modifier.weight(1f))
+                KeycapButton(label = lbl, estimatedKeyHeight = estimatedKeyHeight, onClick = { onTapKey(code, lbl) }, modifier = keyHMod.weight(1f))
             }
         }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(hGap)) {
+        Row(modifier = rowMod, horizontalArrangement = Arrangement.spacedBy(hGap)) {
             row3.forEach { (lbl, code) ->
-                KeycapButton(label = lbl, keyHeight = keyHeight, onClick = { onTapKey(code, lbl) }, modifier = Modifier.weight(1f))
+                KeycapButton(label = lbl, estimatedKeyHeight = estimatedKeyHeight, onClick = { onTapKey(code, lbl) }, modifier = keyHMod.weight(1f))
             }
             KeycapButton(
                 label = "Backspace",
-                keyHeight = keyHeight,
+                estimatedKeyHeight = estimatedKeyHeight,
                 isModifierStyle = true,
                 icon = Icons.AutoMirrored.Filled.Backspace,
                 onClick = { onTapKey(HidKeyCodes.KEY_BACKSPACE, "Backspace") },
-                modifier = Modifier.weight(1.4f)
+                modifier = keyHMod.weight(1.4f)
             )
         }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(hGap)) {
+        Row(modifier = rowMod, horizontalArrangement = Arrangement.spacedBy(hGap)) {
             KeycapButton(
                 label = "Caps",
-                keyHeight = keyHeight,
+                estimatedKeyHeight = estimatedKeyHeight,
                 isModifierStyle = true,
                 onClick = { onTapKey(HidKeyCodes.KEY_CAPS_LOCK, "CapsLock") },
-                modifier = Modifier.weight(1.3f)
+                modifier = keyHMod.weight(1.3f)
             )
-            KeycapButton("'", keyHeight = keyHeight, onClick = { onTapKey(HidKeyCodes.KEY_APOSTROPHE, "'") }, modifier = Modifier.weight(0.9f))
-            KeycapButton("/", keyHeight = keyHeight, onClick = { onTapKey(HidKeyCodes.KEY_SLASH, "/") }, modifier = Modifier.weight(0.9f))
-            KeycapButton("Space", keyHeight = keyHeight, onClick = { onTapKey(HidKeyCodes.KEY_SPACE, "Space") }, modifier = Modifier.weight(3.6f))
+            KeycapButton("'", estimatedKeyHeight = estimatedKeyHeight, onClick = { onTapKey(HidKeyCodes.KEY_APOSTROPHE, "'") }, modifier = keyHMod.weight(0.9f))
+            KeycapButton("/", estimatedKeyHeight = estimatedKeyHeight, onClick = { onTapKey(HidKeyCodes.KEY_SLASH, "/") }, modifier = keyHMod.weight(0.9f))
+            KeycapButton("Space", estimatedKeyHeight = estimatedKeyHeight, onClick = { onTapKey(HidKeyCodes.KEY_SPACE, "Space") }, modifier = keyHMod.weight(3.6f))
             KeycapButton(
                 label = "Del",
-                keyHeight = keyHeight,
+                estimatedKeyHeight = estimatedKeyHeight,
                 isModifierStyle = true,
                 onClick = { onTapKey(HidKeyCodes.KEY_DELETE, "Delete") },
-                modifier = Modifier.weight(1.2f)
+                modifier = keyHMod.weight(1.2f)
             )
             KeycapButton(
                 label = "Enter",
-                keyHeight = keyHeight,
+                estimatedKeyHeight = estimatedKeyHeight,
                 isModifierStyle = true,
                 icon = Icons.AutoMirrored.Filled.KeyboardReturn,
                 onClick = { onTapKey(HidKeyCodes.KEY_ENTER, "Enter") },
-                modifier = Modifier.weight(1.7f)
+                modifier = keyHMod.weight(1.7f)
             )
         }
     }
@@ -753,52 +854,62 @@ private fun QwertyKeyboardDeck(
 
 @Composable
 private fun FunctionNavigationDeck(
-    keyHeight: Dp,
+    fillHeightRows: Boolean,
+    fixedKeyHeight: Dp,
+    estimatedKeyHeight: Dp,
     hGap: Dp,
     vGap: Dp,
     onTapKey: (Int, String) -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(vGap)) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(hGap)) {
+    Column(
+        modifier = if (fillHeightRows) Modifier.fillMaxSize() else Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(vGap)
+    ) {
+        val rowMod = if (fillHeightRows) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth().height(fixedKeyHeight)
+        val keyHMod = Modifier.fillMaxHeight()
+
+        Row(modifier = rowMod, horizontalArrangement = Arrangement.spacedBy(hGap)) {
             for (i in 1..6) {
                 val code = HidKeyCodes.KEY_F1 + i - 1
-                KeycapButton("F$i", keyHeight = keyHeight, onClick = { onTapKey(code, "F$i") }, modifier = Modifier.weight(1f))
+                KeycapButton("F$i", estimatedKeyHeight = estimatedKeyHeight, onClick = { onTapKey(code, "F$i") }, modifier = keyHMod.weight(1f))
             }
         }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(hGap)) {
+        Row(modifier = rowMod, horizontalArrangement = Arrangement.spacedBy(hGap)) {
             for (i in 7..12) {
                 val code = HidKeyCodes.KEY_F1 + i - 1
-                KeycapButton("F$i", keyHeight = keyHeight, onClick = { onTapKey(code, "F$i") }, modifier = Modifier.weight(1f))
+                KeycapButton("F$i", estimatedKeyHeight = estimatedKeyHeight, onClick = { onTapKey(code, "F$i") }, modifier = keyHMod.weight(1f))
             }
         }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(hGap)) {
-            KeycapButton("PrtSc", keyHeight = keyHeight, onClick = { onTapKey(HidKeyCodes.KEY_PRINT_SCREEN, "PrtSc") }, modifier = Modifier.weight(1f), isModifierStyle = true)
-            KeycapButton("Ins", keyHeight = keyHeight, onClick = { onTapKey(HidKeyCodes.KEY_INSERT, "Insert") }, modifier = Modifier.weight(1f))
-            KeycapButton("Home", keyHeight = keyHeight, onClick = { onTapKey(HidKeyCodes.KEY_HOME, "Home") }, modifier = Modifier.weight(1f))
-            KeycapButton("PgUp", keyHeight = keyHeight, onClick = { onTapKey(HidKeyCodes.KEY_PAGE_UP, "PageUp") }, modifier = Modifier.weight(1f))
+        Row(modifier = rowMod, horizontalArrangement = Arrangement.spacedBy(hGap)) {
+            KeycapButton("PrtSc", estimatedKeyHeight = estimatedKeyHeight, onClick = { onTapKey(HidKeyCodes.KEY_PRINT_SCREEN, "PrtSc") }, modifier = keyHMod.weight(1f), isModifierStyle = true)
+            KeycapButton("Ins", estimatedKeyHeight = estimatedKeyHeight, onClick = { onTapKey(HidKeyCodes.KEY_INSERT, "Insert") }, modifier = keyHMod.weight(1f))
+            KeycapButton("Home", estimatedKeyHeight = estimatedKeyHeight, onClick = { onTapKey(HidKeyCodes.KEY_HOME, "Home") }, modifier = keyHMod.weight(1f))
+            KeycapButton("PgUp", estimatedKeyHeight = estimatedKeyHeight, onClick = { onTapKey(HidKeyCodes.KEY_PAGE_UP, "PageUp") }, modifier = keyHMod.weight(1f))
         }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(hGap)) {
-            KeycapButton("Menu", keyHeight = keyHeight, onClick = { onTapKey(HidKeyCodes.KEY_MENU, "Menu") }, modifier = Modifier.weight(1f), isModifierStyle = true)
-            KeycapButton("Del", keyHeight = keyHeight, onClick = { onTapKey(HidKeyCodes.KEY_DELETE, "Delete") }, modifier = Modifier.weight(1f), isModifierStyle = true)
-            KeycapButton("End", keyHeight = keyHeight, onClick = { onTapKey(HidKeyCodes.KEY_END, "End") }, modifier = Modifier.weight(1f))
-            KeycapButton("PgDn", keyHeight = keyHeight, onClick = { onTapKey(HidKeyCodes.KEY_PAGE_DOWN, "PageDown") }, modifier = Modifier.weight(1f))
+        Row(modifier = rowMod, horizontalArrangement = Arrangement.spacedBy(hGap)) {
+            KeycapButton("Menu", estimatedKeyHeight = estimatedKeyHeight, onClick = { onTapKey(HidKeyCodes.KEY_MENU, "Menu") }, modifier = keyHMod.weight(1f), isModifierStyle = true)
+            KeycapButton("Del", estimatedKeyHeight = estimatedKeyHeight, onClick = { onTapKey(HidKeyCodes.KEY_DELETE, "Delete") }, modifier = keyHMod.weight(1f), isModifierStyle = true)
+            KeycapButton("End", estimatedKeyHeight = estimatedKeyHeight, onClick = { onTapKey(HidKeyCodes.KEY_END, "End") }, modifier = keyHMod.weight(1f))
+            KeycapButton("PgDn", estimatedKeyHeight = estimatedKeyHeight, onClick = { onTapKey(HidKeyCodes.KEY_PAGE_DOWN, "PageDown") }, modifier = keyHMod.weight(1f))
         }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(hGap)) {
+        Row(modifier = rowMod, horizontalArrangement = Arrangement.spacedBy(hGap)) {
             Spacer(Modifier.weight(1f))
-            KeycapButton("↑", keyHeight = keyHeight, onClick = { onTapKey(HidKeyCodes.KEY_UP, "Up ↑") }, modifier = Modifier.weight(1f), isModifierStyle = true)
+            KeycapButton("↑", estimatedKeyHeight = estimatedKeyHeight, onClick = { onTapKey(HidKeyCodes.KEY_UP, "Up ↑") }, modifier = keyHMod.weight(1f), isModifierStyle = true)
             Spacer(Modifier.weight(1f))
         }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(hGap)) {
-            KeycapButton("←", keyHeight = keyHeight, onClick = { onTapKey(HidKeyCodes.KEY_LEFT, "Left ←") }, modifier = Modifier.weight(1f), isModifierStyle = true)
-            KeycapButton("↓", keyHeight = keyHeight, onClick = { onTapKey(HidKeyCodes.KEY_DOWN, "Down ↓") }, modifier = Modifier.weight(1f), isModifierStyle = true)
-            KeycapButton("→", keyHeight = keyHeight, onClick = { onTapKey(HidKeyCodes.KEY_RIGHT, "Right →") }, modifier = Modifier.weight(1f), isModifierStyle = true)
+        Row(modifier = rowMod, horizontalArrangement = Arrangement.spacedBy(hGap)) {
+            KeycapButton("←", estimatedKeyHeight = estimatedKeyHeight, onClick = { onTapKey(HidKeyCodes.KEY_LEFT, "Left ←") }, modifier = keyHMod.weight(1f), isModifierStyle = true)
+            KeycapButton("↓", estimatedKeyHeight = estimatedKeyHeight, onClick = { onTapKey(HidKeyCodes.KEY_DOWN, "Down ↓") }, modifier = keyHMod.weight(1f), isModifierStyle = true)
+            KeycapButton("→", estimatedKeyHeight = estimatedKeyHeight, onClick = { onTapKey(HidKeyCodes.KEY_RIGHT, "Right →") }, modifier = keyHMod.weight(1f), isModifierStyle = true)
         }
     }
 }
 
 @Composable
 private fun NumpadDeck(
-    keyHeight: Dp,
+    fillHeightRows: Boolean,
+    fixedKeyHeight: Dp,
+    estimatedKeyHeight: Dp,
     hGap: Dp,
     vGap: Dp,
     onTapKey: (Int, String) -> Unit
@@ -835,16 +946,22 @@ private fun NumpadDeck(
         )
     )
 
-    Column(verticalArrangement = Arrangement.spacedBy(vGap)) {
+    Column(
+        modifier = if (fillHeightRows) Modifier.fillMaxSize() else Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(vGap)
+    ) {
+        val rowMod = if (fillHeightRows) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth().height(fixedKeyHeight)
+        val keyHMod = Modifier.fillMaxHeight()
+
         rows.forEach { row ->
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(hGap)) {
+            Row(modifier = rowMod, horizontalArrangement = Arrangement.spacedBy(hGap)) {
                 row.forEach { spec ->
                     KeycapButton(
                         label = spec.label,
-                        keyHeight = keyHeight,
+                        estimatedKeyHeight = estimatedKeyHeight,
                         isModifierStyle = spec.isModifierStyle,
                         onClick = { onTapKey(spec.usageId, spec.label) },
-                        modifier = Modifier.weight(spec.weight)
+                        modifier = keyHMod.weight(spec.weight)
                     )
                 }
             }

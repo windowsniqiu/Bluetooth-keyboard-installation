@@ -162,6 +162,7 @@ fun BlueDeckApp(viewModel: MainViewModel) {
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useNavigationRail = maxWidth > maxHeight || maxWidth >= 600.dp
+        val isCompactLandscape = maxWidth > maxHeight && maxHeight < 520.dp
 
         Scaffold(
             modifier = Modifier.fillMaxSize(),
@@ -170,6 +171,7 @@ fun BlueDeckApp(viewModel: MainViewModel) {
             topBar = {
                 HidStatusTopBar(
                     hidState = hidState,
+                    isCompactLandscape = isCompactLandscape,
                     onOpenBluetoothSheet = {
                         viewModel.refreshBluetooth()
                         showBluetoothSheet = true
