@@ -1,6 +1,8 @@
 package com.example.data
 
 import android.content.Context
+import android.net.Uri
+import android.webkit.MimeTypeMap
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -9,8 +11,11 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+import java.io.File
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "bluedeck_prefs")
 
@@ -40,6 +45,38 @@ enum class AppThemeColor(val label: String) {
     }
 }
 
+enum class BackgroundOrientationMode(val label: String) {
+    UNIFIED("横竖屏共用"),
+    SEPARATE("横竖屏分开");
+
+    companion object {
+        fun fromName(name: String?): BackgroundOrientationMode =
+            entries.firstOrNull { it.name == name } ?: UNIFIED
+    }
+}
+
+enum class BackgroundMediaType {
+    NONE,
+    IMAGE,
+    VIDEO;
+
+    companion object {
+        fun fromName(name: String?): BackgroundMediaType =
+            entries.firstOrNull { it.name == name } ?: NONE
+    }
+}
+
+enum class BackgroundSlot {
+    UNIFIED,
+    PORTRAIT,
+    LANDSCAPE
+}
+
+data class ActiveBackgroundMedia(
+    val path: String = "",
+    val type: BackgroundMediaType = BackgroundMediaType.NONE
+)
+
 const val DEFAULT_CUSTOM_COLOR_ARGB: Int = 0xFF2563EB.toInt()
 
 data class TouchpadSettings(
@@ -51,11 +88,36 @@ data class TouchpadSettings(
     val seededInitialData: Boolean = false,
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     val themeColor: AppThemeColor = AppThemeColor.SLATE,
-    val customThemeColorArgb: Int = DEFAULT_CUSTOM_COLOR_ARGB
-)
+    val customThemeColorArgb: Int = DEFAULT_CUSTOM_COLOR_ARGB,
+    val backgroundOrientationMode: BackgroundOrientationMode = BackgroundOrientationMode.UNIFIED,
+    val unifiedBackgroundPath: String = "",
+    val unifiedBackgroundType: BackgroundMediaType = BackgroundMediaType.NONE,
+    val portraitBackgroundPath: String = "",
+    val portraitBackgroundType: BackgroundMediaType = BackgroundMediaType.NONE,
+    val landscapeBackgroundPath: String = "",
+    val landscapeBackgroundType: BackgroundMediaType = BackgroundMediaType.NONE,
+    val backgroundOpacity: Float = 0.55f,
+    val backgroundBlur: Float = 0f
+) {
+    fun resolveBackground(isLandscape: Boolean): ActiveBackgroundMedia {
+        val (path, type) = when (backgroundOrientationMode) {
+            BackgroundOrientationMode.UNIFIED -> unifiedBackgroundPath to unifiedBackgroundType
+            BackgroundOrientationMode.SEPARATE -> {
+                if (isLandscape) landscapeBackgroundPath to landscapeBackgroundType
+                else portraitBackgroundPath to portraitBackgroundType
+            }
+        }
+        return if (path.isBlank() || type == BackgroundMediaType.NONE) {
+            ActiveBackgroundMedia()
+        } else {
+            ActiveBackgroundMedia(path = path, type = type)
+        }
+    }
+}
 
 class PreferencesRepository(context: Context) {
-    private val dataStore = context.applicationContext.dataStore
+    private val appContext = context.applicationContext
+    private val dataStore = appContext.dataStore
 
     private object Keys {
         val POINTER_SENSITIVITY = floatPreferencesKey("pointer_sensitivity")
@@ -67,6 +129,15 @@ class PreferencesRepository(context: Context) {
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val THEME_COLOR = stringPreferencesKey("theme_color")
         val CUSTOM_THEME_COLOR_ARGB = intPreferencesKey("custom_theme_color_argb")
+        val BG_ORIENTATION_MODE = stringPreferencesKey("bg_orientation_mode")
+        val BG_UNIFIED_PATH = stringPreferencesKey("bg_unified_path")
+        val BG_UNIFIED_TYPE = stringPreferencesKey("bg_unified_type")
+        val BG_PORTRAIT_PATH = stringPreferencesKey("bg_portrait_path")
+        val BG_PORTRAIT_TYPE = stringPreferencesKey("bg_portrait_type")
+        val BG_LANDSCAPE_PATH = stringPreferencesKey("bg_landscape_path")
+        val BG_LANDSCAPE_TYPE = stringPreferencesKey("bg_landscape_type")
+        val BG_OPACITY = floatPreferencesKey("bg_opacity")
+        val BG_BLUR = floatPreferencesKey("bg_blur")
     }
 
     val settingsFlow: Flow<TouchpadSettings> = dataStore.data.map { prefs ->
@@ -79,7 +150,16 @@ class PreferencesRepository(context: Context) {
             seededInitialData = prefs[Keys.SEEDED_INITIAL] ?: false,
             themeMode = AppThemeMode.fromName(prefs[Keys.THEME_MODE]),
             themeColor = AppThemeColor.fromName(prefs[Keys.THEME_COLOR]),
-            customThemeColorArgb = prefs[Keys.CUSTOM_THEME_COLOR_ARGB] ?: DEFAULT_CUSTOM_COLOR_ARGB
+            customThemeColorArgb = prefs[Keys.CUSTOM_THEME_COLOR_ARGB] ?: DEFAULT_CUSTOM_COLOR_ARGB,
+            backgroundOrientationMode = BackgroundOrientationMode.fromName(prefs[Keys.BG_ORIENTATION_MODE]),
+            unifiedBackgroundPath = prefs[Keys.BG_UNIFIED_PATH] ?: "",
+            unifiedBackgroundType = BackgroundMediaType.fromName(prefs[Keys.BG_UNIFIED_TYPE]),
+            portraitBackgroundPath = prefs[Keys.BG_PORTRAIT_PATH] ?: "",
+            portraitBackgroundType = BackgroundMediaType.fromName(prefs[Keys.BG_PORTRAIT_TYPE]),
+            landscapeBackgroundPath = prefs[Keys.BG_LANDSCAPE_PATH] ?: "",
+            landscapeBackgroundType = BackgroundMediaType.fromName(prefs[Keys.BG_LANDSCAPE_TYPE]),
+            backgroundOpacity = (prefs[Keys.BG_OPACITY] ?: 0.55f).coerceIn(0.05f, 1.0f),
+            backgroundBlur = (prefs[Keys.BG_BLUR] ?: 0f).coerceIn(0f, 25f)
         )
     }
 
@@ -116,6 +196,86 @@ class PreferencesRepository(context: Context) {
             it[Keys.CUSTOM_THEME_COLOR_ARGB] = argb
             it[Keys.THEME_COLOR] = AppThemeColor.CUSTOM.name
         }
+    }
+
+    suspend fun setBackgroundOrientationMode(mode: BackgroundOrientationMode) {
+        dataStore.edit { it[Keys.BG_ORIENTATION_MODE] = mode.name }
+    }
+
+    suspend fun setBackgroundMedia(slot: BackgroundSlot, path: String, type: BackgroundMediaType) {
+        dataStore.edit { prefs ->
+            when (slot) {
+                BackgroundSlot.UNIFIED -> {
+                    prefs[Keys.BG_UNIFIED_PATH] = path
+                    prefs[Keys.BG_UNIFIED_TYPE] = type.name
+                }
+                BackgroundSlot.PORTRAIT -> {
+                    prefs[Keys.BG_PORTRAIT_PATH] = path
+                    prefs[Keys.BG_PORTRAIT_TYPE] = type.name
+                }
+                BackgroundSlot.LANDSCAPE -> {
+                    prefs[Keys.BG_LANDSCAPE_PATH] = path
+                    prefs[Keys.BG_LANDSCAPE_TYPE] = type.name
+                }
+            }
+        }
+    }
+
+    suspend fun updateBackgroundOpacity(opacity: Float) {
+        dataStore.edit { it[Keys.BG_OPACITY] = opacity.coerceIn(0.05f, 1.0f) }
+    }
+
+    suspend fun updateBackgroundBlur(blurDp: Float) {
+        dataStore.edit { it[Keys.BG_BLUR] = blurDp.coerceIn(0f, 25f) }
+    }
+
+    suspend fun saveBackgroundFromUri(slot: BackgroundSlot, uri: Uri): Boolean = withContext(Dispatchers.IO) {
+        val resolver = appContext.contentResolver
+        val mime = resolver.getType(uri).orEmpty().lowercase()
+        val isVideo = mime.startsWith("video/")
+        val mediaType = if (isVideo) BackgroundMediaType.VIDEO else BackgroundMediaType.IMAGE
+        val ext = MimeTypeMap.getSingleton()
+            .getExtensionFromMimeType(mime)
+            ?.takeIf { it.isNotBlank() }
+            ?: if (isVideo) "mp4" else "jpg"
+
+        val dir = File(appContext.filesDir, "backgrounds").apply { mkdirs() }
+        val prefix = "bg_${slot.name.lowercase()}_"
+        val destFile = File(dir, "${prefix}${System.currentTimeMillis()}.$ext")
+
+        val copied = try {
+            resolver.openInputStream(uri)?.use { input ->
+                destFile.outputStream().use { output ->
+                    input.copyTo(output)
+                }
+            }
+            destFile.exists() && destFile.length() > 0L
+        } catch (_: Exception) {
+            destFile.delete()
+            false
+        }
+
+        if (!copied) return@withContext false
+
+        dir.listFiles()?.forEach { file ->
+            if (file.name.startsWith(prefix) && file.absolutePath != destFile.absolutePath) {
+                file.delete()
+            }
+        }
+
+        setBackgroundMedia(slot = slot, path = destFile.absolutePath, type = mediaType)
+        true
+    }
+
+    suspend fun clearBackground(slot: BackgroundSlot) = withContext(Dispatchers.IO) {
+        val dir = File(appContext.filesDir, "backgrounds")
+        val prefix = "bg_${slot.name.lowercase()}_"
+        dir.listFiles()?.forEach { file ->
+            if (file.name.startsWith(prefix)) {
+                file.delete()
+            }
+        }
+        setBackgroundMedia(slot = slot, path = "", type = BackgroundMediaType.NONE)
     }
 
     suspend fun markSeeded() {

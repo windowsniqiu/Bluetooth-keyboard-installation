@@ -81,6 +81,7 @@ fun KeyboardScreen(
     onTapKey: (Int, String) -> Unit,
     onTapConsumerKey: (Int) -> Unit,
     onLayoutModeChange: (KeyboardLayoutMode) -> Unit,
+    hasCustomBackground: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val haptics = rememberHapticController(hapticEnabled)
@@ -240,6 +241,7 @@ fun KeyboardScreen(
                             hGap = hGap,
                             vGap = vGap,
                             deckPadV = deckPadV,
+                            hasCustomBackground = hasCustomBackground,
                             onTapKey = { usage, lbl ->
                                 performHaptic()
                                 onTapKey(usage, lbl)
@@ -376,6 +378,7 @@ fun KeyboardScreen(
                         hGap = hGap,
                         vGap = vGap,
                         deckPadV = deckPadV,
+                        hasCustomBackground = hasCustomBackground,
                         onTapKey = { usage, lbl ->
                             performHaptic()
                             onTapKey(usage, lbl)
@@ -556,11 +559,16 @@ private fun KeyboardDeckContainer(
     hGap: Dp,
     vGap: Dp,
     deckPadV: Dp,
+    hasCustomBackground: Boolean,
     onTapKey: (Int, String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Surface(
-        color = MaterialTheme.colorScheme.surfaceVariant,
+        color = if (hasCustomBackground) {
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant
+        },
         shape = MaterialTheme.shapes.medium,
         modifier = modifier
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.medium)

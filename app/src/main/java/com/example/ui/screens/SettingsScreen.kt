@@ -1,5 +1,9 @@
 package com.example.ui.screens
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -29,16 +33,21 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.Wallpaper
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
@@ -66,12 +75,17 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.AppThemeColor
 import com.example.data.AppThemeMode
+import com.example.data.BackgroundMediaType
+import com.example.data.BackgroundOrientationMode
+import com.example.data.BackgroundSlot
 import com.example.data.TouchpadSettings
 import com.example.hid.HidConnectionState
 import com.example.hid.HostConnectionStatus
+import com.example.ui.components.BackgroundThumbnailPreview
 import com.example.ui.theme.hslToColor
 import com.example.ui.theme.paletteFor
 import com.example.ui.theme.rgbToHsl
@@ -85,16 +99,44 @@ fun SettingsScreen(
     onSetThemeMode: (AppThemeMode) -> Unit,
     onSetThemeColor: (AppThemeColor) -> Unit,
     onSetCustomThemeColor: (Int) -> Unit,
+    onSetBackgroundOrientationMode: (BackgroundOrientationMode) -> Unit,
+    onPickBackgroundMedia: (BackgroundSlot, Uri) -> Unit,
+    onClearBackgroundMedia: (BackgroundSlot) -> Unit,
+    onUpdateBackgroundOpacity: (Float) -> Unit,
+    onUpdateBackgroundBlur: (Float) -> Unit,
     onUpdatePointerSensitivity: (Float) -> Unit,
     onUpdateScrollSensitivity: (Float) -> Unit,
     onSetNaturalScroll: (Boolean) -> Unit,
     onSetTapToClick: (Boolean) -> Unit,
     onSetHapticFeedback: (Boolean) -> Unit,
     onOpenBluetoothSheet: () -> Unit,
+    hasCustomBackground: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     var showUsageGuideDialog by remember { mutableStateOf(false) }
     var showRgbPickerDialog by remember { mutableStateOf(false) }
+    var pendingBackgroundSlot by remember { mutableStateOf(BackgroundSlot.UNIFIED) }
+
+    val mediaPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            onPickBackgroundMedia(pendingBackgroundSlot, uri)
+        }
+    }
+
+    fun launchMediaPicker(slot: BackgroundSlot) {
+        pendingBackgroundSlot = slot
+        mediaPickerLauncher.launch(
+            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+        )
+    }
+
+    val cardColor = if (hasCustomBackground) {
+        MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
+    } else {
+        MaterialTheme.colorScheme.surface
+    }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val isWide = maxWidth >= 600.dp
@@ -113,13 +155,19 @@ fun SettingsScreen(
                 ) {
                     AppearanceSection(
                         settings = settings,
+                        cardColor = cardColor,
                         onSetThemeMode = onSetThemeMode,
                         onSetThemeColor = onSetThemeColor,
                         onOpenRgbPicker = { showRgbPickerDialog = true }
                     )
-                    BluetoothSummarySection(
-                        hidState = hidState,
-                        onOpenBluetoothSheet = onOpenBluetoothSheet
+                    BackgroundSection(
+                        settings = settings,
+                        cardColor = cardColor,
+                        onSetOrientationMode = onSetBackgroundOrientationMode,
+                        onPickSlot = ::launchMediaPicker,
+                        onClearSlot = onClearBackgroundMedia,
+                        onUpdateOpacity = onUpdateBackgroundOpacity,
+                        onUpdateBlur = onUpdateBackgroundBlur
                     )
                 }
                 Column(
@@ -128,11 +176,17 @@ fun SettingsScreen(
                 ) {
                     InputPreferencesSection(
                         settings = settings,
+                        cardColor = cardColor,
                         onUpdatePointerSensitivity = onUpdatePointerSensitivity,
                         onUpdateScrollSensitivity = onUpdateScrollSensitivity,
                         onSetNaturalScroll = onSetNaturalScroll,
                         onSetTapToClick = onSetTapToClick,
                         onSetHapticFeedback = onSetHapticFeedback
+                    )
+                    BluetoothSummarySection(
+                        hidState = hidState,
+                        cardColor = cardColor,
+                        onOpenBluetoothSheet = onOpenBluetoothSheet
                     )
                     UsageGuideButton(
                         onClick = { showUsageGuideDialog = true }
@@ -149,12 +203,23 @@ fun SettingsScreen(
             ) {
                 AppearanceSection(
                     settings = settings,
+                    cardColor = cardColor,
                     onSetThemeMode = onSetThemeMode,
                     onSetThemeColor = onSetThemeColor,
                     onOpenRgbPicker = { showRgbPickerDialog = true }
                 )
+                BackgroundSection(
+                    settings = settings,
+                    cardColor = cardColor,
+                    onSetOrientationMode = onSetBackgroundOrientationMode,
+                    onPickSlot = ::launchMediaPicker,
+                    onClearSlot = onClearBackgroundMedia,
+                    onUpdateOpacity = onUpdateBackgroundOpacity,
+                    onUpdateBlur = onUpdateBackgroundBlur
+                )
                 InputPreferencesSection(
                     settings = settings,
+                    cardColor = cardColor,
                     onUpdatePointerSensitivity = onUpdatePointerSensitivity,
                     onUpdateScrollSensitivity = onUpdateScrollSensitivity,
                     onSetNaturalScroll = onSetNaturalScroll,
@@ -163,6 +228,7 @@ fun SettingsScreen(
                 )
                 BluetoothSummarySection(
                     hidState = hidState,
+                    cardColor = cardColor,
                     onOpenBluetoothSheet = onOpenBluetoothSheet
                 )
                 UsageGuideButton(
@@ -271,12 +337,13 @@ private fun GuideBlock(title: String, body: String) {
 @Composable
 private fun AppearanceSection(
     settings: TouchpadSettings,
+    cardColor: Color,
     onSetThemeMode: (AppThemeMode) -> Unit,
     onSetThemeColor: (AppThemeColor) -> Unit,
     onOpenRgbPicker: () -> Unit
 ) {
     Surface(
-        color = MaterialTheme.colorScheme.surface,
+        color = cardColor,
         shape = MaterialTheme.shapes.medium,
         modifier = Modifier
             .fillMaxWidth()
@@ -681,6 +748,7 @@ private fun RgbChannelSlider(
 @Composable
 private fun InputPreferencesSection(
     settings: TouchpadSettings,
+    cardColor: Color,
     onUpdatePointerSensitivity: (Float) -> Unit,
     onUpdateScrollSensitivity: (Float) -> Unit,
     onSetNaturalScroll: (Boolean) -> Unit,
@@ -688,7 +756,7 @@ private fun InputPreferencesSection(
     onSetHapticFeedback: (Boolean) -> Unit
 ) {
     Surface(
-        color = MaterialTheme.colorScheme.surface,
+        color = cardColor,
         shape = MaterialTheme.shapes.medium,
         modifier = Modifier
             .fillMaxWidth()
@@ -770,8 +838,246 @@ private fun InputPreferencesSection(
 }
 
 @Composable
+private fun BackgroundSection(
+    settings: TouchpadSettings,
+    cardColor: Color,
+    onSetOrientationMode: (BackgroundOrientationMode) -> Unit,
+    onPickSlot: (BackgroundSlot) -> Unit,
+    onClearSlot: (BackgroundSlot) -> Unit,
+    onUpdateOpacity: (Float) -> Unit,
+    onUpdateBlur: (Float) -> Unit
+) {
+    Surface(
+        color = cardColor,
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.medium)
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = "背景图片与视频",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                BackgroundOrientationMode.entries.forEach { mode ->
+                    val selected = settings.backgroundOrientationMode == mode
+                    FilterChip(
+                        selected = selected,
+                        onClick = { onSetOrientationMode(mode) },
+                        label = {
+                            Text(
+                                text = mode.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("bg_mode_${mode.name.lowercase()}")
+                    )
+                }
+            }
+
+            if (settings.backgroundOrientationMode == BackgroundOrientationMode.UNIFIED) {
+                BackgroundSlotRow(
+                    title = "横竖屏背景",
+                    path = settings.unifiedBackgroundPath,
+                    type = settings.unifiedBackgroundType,
+                    opacity = settings.backgroundOpacity,
+                    blurDp = settings.backgroundBlur,
+                    onPick = { onPickSlot(BackgroundSlot.UNIFIED) },
+                    onClear = { onClearSlot(BackgroundSlot.UNIFIED) },
+                    pickButtonTag = "pick_bg_unified"
+                )
+            } else {
+                BackgroundSlotRow(
+                    title = "竖屏背景",
+                    path = settings.portraitBackgroundPath,
+                    type = settings.portraitBackgroundType,
+                    opacity = settings.backgroundOpacity,
+                    blurDp = settings.backgroundBlur,
+                    onPick = { onPickSlot(BackgroundSlot.PORTRAIT) },
+                    onClear = { onClearSlot(BackgroundSlot.PORTRAIT) },
+                    pickButtonTag = "pick_bg_portrait"
+                )
+                BackgroundSlotRow(
+                    title = "横屏背景",
+                    path = settings.landscapeBackgroundPath,
+                    type = settings.landscapeBackgroundType,
+                    opacity = settings.backgroundOpacity,
+                    blurDp = settings.backgroundBlur,
+                    onPick = { onPickSlot(BackgroundSlot.LANDSCAPE) },
+                    onClear = { onClearSlot(BackgroundSlot.LANDSCAPE) },
+                    pickButtonTag = "pick_bg_landscape"
+                )
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            Column {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("背景不透明度", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        text = "${(settings.backgroundOpacity * 100).roundToInt()}%",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                Slider(
+                    value = settings.backgroundOpacity,
+                    onValueChange = onUpdateOpacity,
+                    valueRange = 0.05f..1.0f,
+                    modifier = Modifier.testTag("bg_opacity_slider")
+                )
+            }
+
+            Column {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("背景模糊度", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        text = if (settings.backgroundBlur < 0.5f) "无模糊" else "${settings.backgroundBlur.roundToInt()} dp",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                Slider(
+                    value = settings.backgroundBlur,
+                    onValueChange = onUpdateBlur,
+                    valueRange = 0f..25f,
+                    modifier = Modifier.testTag("bg_blur_slider")
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BackgroundSlotRow(
+    title: String,
+    path: String,
+    type: BackgroundMediaType,
+    opacity: Float,
+    blurDp: Float,
+    onPick: () -> Unit,
+    onClear: () -> Unit,
+    pickButtonTag: String
+) {
+    val isSet = type != BackgroundMediaType.NONE && path.isNotBlank()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp))
+            .padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(52.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(MaterialTheme.colorScheme.background)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(6.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            if (isSet) {
+                BackgroundThumbnailPreview(
+                    path = path,
+                    type = type,
+                    opacity = opacity,
+                    blurDp = blurDp,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Filled.Wallpaper,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+        }
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                if (isSet) {
+                    Icon(
+                        imageVector = if (type == BackgroundMediaType.VIDEO) Icons.Filled.Videocam else Icons.Filled.Image,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+                Text(
+                    text = when {
+                        !isSet -> "未设置（默认背景）"
+                        type == BackgroundMediaType.VIDEO -> "视频 · 循环播放"
+                        else -> "图片 · 已应用"
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (isSet) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        FilledTonalButton(
+            onClick = onPick,
+            modifier = Modifier
+                .heightIn(min = 40.dp)
+                .testTag(pickButtonTag)
+        ) {
+            Text(if (isSet) "更换" else "选择", style = MaterialTheme.typography.labelMedium)
+        }
+
+        if (isSet) {
+            IconButton(
+                onClick = onClear,
+                modifier = Modifier.size(40.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Close,
+                    contentDescription = "清除$title",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun BluetoothSummarySection(
     hidState: HidConnectionState,
+    cardColor: Color,
     onOpenBluetoothSheet: () -> Unit
 ) {
     val summary = when {
@@ -784,7 +1090,7 @@ private fun BluetoothSummarySection(
     }
 
     Surface(
-        color = MaterialTheme.colorScheme.surface,
+        color = cardColor,
         shape = MaterialTheme.shapes.medium,
         modifier = Modifier
             .fillMaxWidth()

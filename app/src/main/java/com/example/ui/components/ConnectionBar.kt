@@ -69,6 +69,7 @@ fun HidStatusTopBar(
     onOpenBluetoothSheet: () -> Unit,
     onPanicRelease: () -> Unit,
     isCompactLandscape: Boolean = false,
+    hasCustomBackground: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val dotColor = when {
@@ -101,7 +102,11 @@ fun HidStatusTopBar(
 
     Surface(
         modifier = modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surface
+        color = if (hasCustomBackground) {
+            MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
+        } else {
+            MaterialTheme.colorScheme.surface
+        }
     ) {
         Column(
             modifier = Modifier.windowInsetsPadding(

@@ -4,6 +4,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -48,6 +49,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -61,7 +63,9 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.example.data.BackgroundMediaType
 import com.example.ui.components.BluetoothConnectionSheet
+import com.example.ui.components.CustomBackgroundLayer
 import com.example.ui.components.HidStatusTopBar
 import com.example.ui.screens.KeyboardScreen
 import com.example.ui.screens.ScriptsScreen
@@ -160,18 +164,34 @@ fun BlueDeckApp(viewModel: MainViewModel) {
         }
     }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val useNavigationRail = maxWidth > maxHeight || maxWidth >= 600.dp
-        val isCompactLandscape = maxWidth > maxHeight && maxHeight < 520.dp
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
+        val isLandscape = maxWidth > maxHeight
+        val useNavigationRail = isLandscape || maxWidth >= 600.dp
+        val isCompactLandscape = isLandscape && maxHeight < 520.dp
+        val activeBackground = remember(touchpadSettings, isLandscape) {
+            touchpadSettings.resolveBackground(isLandscape)
+        }
+        val hasBackground = activeBackground.type != BackgroundMediaType.NONE
+
+        CustomBackgroundLayer(
+            media = activeBackground,
+            opacity = touchpadSettings.backgroundOpacity,
+            blurDp = touchpadSettings.backgroundBlur
+        )
 
         Scaffold(
             modifier = Modifier.fillMaxSize(),
-            containerColor = MaterialTheme.colorScheme.background,
+            containerColor = if (hasBackground) Color.Transparent else MaterialTheme.colorScheme.background,
             contentWindowInsets = WindowInsets.navigationBars,
             topBar = {
                 HidStatusTopBar(
                     hidState = hidState,
                     isCompactLandscape = isCompactLandscape,
+                    hasCustomBackground = hasBackground,
                     onOpenBluetoothSheet = {
                         viewModel.refreshBluetooth()
                         showBluetoothSheet = true
@@ -184,7 +204,11 @@ fun BlueDeckApp(viewModel: MainViewModel) {
                     Column {
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         NavigationBar(
-                            containerColor = MaterialTheme.colorScheme.surface,
+                            containerColor = if (hasBackground) {
+                                MaterialTheme.colorScheme.surface.copy(alpha = 0.86f)
+                            } else {
+                                MaterialTheme.colorScheme.surface
+                            },
                             tonalElevation = 0.dp,
                             windowInsets = WindowInsets.navigationBars
                         ) {
@@ -221,7 +245,11 @@ fun BlueDeckApp(viewModel: MainViewModel) {
             ) {
                 if (useNavigationRail) {
                     NavigationRail(
-                        containerColor = MaterialTheme.colorScheme.surface,
+                        containerColor = if (hasBackground) {
+                            MaterialTheme.colorScheme.surface.copy(alpha = 0.86f)
+                        } else {
+                            MaterialTheme.colorScheme.surface
+                        },
                         modifier = Modifier
                             .fillMaxHeight()
                             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Left))
@@ -277,7 +305,8 @@ fun BlueDeckApp(viewModel: MainViewModel) {
                                 onToggleModifier = viewModel::toggleModifier,
                                 onTapKey = viewModel::tapKey,
                                 onTapConsumerKey = viewModel::tapConsumerKey,
-                                onLayoutModeChange = viewModel::setKeyboardLayoutMode
+                                onLayoutModeChange = viewModel::setKeyboardLayoutMode,
+                                hasCustomBackground = hasBackground
                             )
                         }
                         composable(DeckDestination.TOUCHPAD.route) {
@@ -287,7 +316,8 @@ fun BlueDeckApp(viewModel: MainViewModel) {
                                 onButtonsStateChange = viewModel::sendMouseButtonsState,
                                 onScrollWheel = viewModel::sendScrollWheel,
                                 onClickButton = viewModel::clickMouseButton,
-                                onThreeFingerSwipe = viewModel::triggerThreeFingerSwipe
+                                onThreeFingerSwipe = viewModel::triggerThreeFingerSwipe,
+                                hasCustomBackground = hasBackground
                             )
                         }
                         composable(DeckDestination.SHORTCUTS.route) {
@@ -317,6 +347,11 @@ fun BlueDeckApp(viewModel: MainViewModel) {
                                 onSetThemeMode = viewModel::setThemeMode,
                                 onSetThemeColor = viewModel::setThemeColor,
                                 onSetCustomThemeColor = viewModel::setCustomThemeColor,
+                                onSetBackgroundOrientationMode = viewModel::setBackgroundOrientationMode,
+                                onPickBackgroundMedia = viewModel::setBackgroundMediaFromUri,
+                                onClearBackgroundMedia = viewModel::clearBackgroundMedia,
+                                onUpdateBackgroundOpacity = viewModel::updateBackgroundOpacity,
+                                onUpdateBackgroundBlur = viewModel::updateBackgroundBlur,
                                 onUpdatePointerSensitivity = viewModel::updatePointerSensitivity,
                                 onUpdateScrollSensitivity = viewModel::updateScrollSensitivity,
                                 onSetNaturalScroll = viewModel::setNaturalScroll,
@@ -325,7 +360,8 @@ fun BlueDeckApp(viewModel: MainViewModel) {
                                 onOpenBluetoothSheet = {
                                     viewModel.refreshBluetooth()
                                     showBluetoothSheet = true
-                                }
+                                },
+                                hasCustomBackground = hasBackground
                             )
                         }
                     }

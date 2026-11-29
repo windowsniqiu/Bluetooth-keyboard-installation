@@ -1,12 +1,15 @@
 package com.example.viewmodel
 
 import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.data.AppDatabase
 import com.example.data.AppThemeColor
 import com.example.data.AppThemeMode
+import com.example.data.BackgroundOrientationMode
+import com.example.data.BackgroundSlot
 import com.example.data.InputRepository
 import com.example.data.MacroScriptEntity
 import com.example.data.MacroScriptWithSteps
@@ -260,6 +263,26 @@ class MainViewModel(
 
     fun setCustomThemeColor(argb: Int) {
         viewModelScope.launch { repository.preferencesRepository.setCustomThemeColor(argb) }
+    }
+
+    fun setBackgroundOrientationMode(mode: BackgroundOrientationMode) {
+        viewModelScope.launch { repository.preferencesRepository.setBackgroundOrientationMode(mode) }
+    }
+
+    fun setBackgroundMediaFromUri(slot: BackgroundSlot, uri: Uri) {
+        viewModelScope.launch { repository.preferencesRepository.saveBackgroundFromUri(slot, uri) }
+    }
+
+    fun clearBackgroundMedia(slot: BackgroundSlot) {
+        viewModelScope.launch { repository.preferencesRepository.clearBackground(slot) }
+    }
+
+    fun updateBackgroundOpacity(opacity: Float) {
+        viewModelScope.launch { repository.preferencesRepository.updateBackgroundOpacity(opacity) }
+    }
+
+    fun updateBackgroundBlur(blurDp: Float) {
+        viewModelScope.launch { repository.preferencesRepository.updateBackgroundBlur(blurDp) }
     }
 
     // ==================== Custom Shortcuts ====================

@@ -61,6 +61,7 @@ fun TouchpadScreen(
     onScrollWheel: (delta: Int) -> Unit,
     onClickButton: (buttonMask: Int) -> Unit,
     onThreeFingerSwipe: (isUp: Boolean) -> Unit,
+    hasCustomBackground: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val haptics = rememberHapticController(settings.hapticFeedback)
@@ -140,7 +141,11 @@ fun TouchpadScreen(
                 }
 
                 val touchRingColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-                val surfaceBg = MaterialTheme.colorScheme.surface
+                val surfaceBg = if (hasCustomBackground) {
+                    MaterialTheme.colorScheme.surface.copy(alpha = 0.76f)
+                } else {
+                    MaterialTheme.colorScheme.surface
+                }
 
                 Box(
                     modifier = Modifier
