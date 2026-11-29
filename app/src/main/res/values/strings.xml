@@ -4,6 +4,7 @@
     <string name="nav_touchpad">触控板</string>
     <string name="nav_shortcuts">快捷键</string>
     <string name="nav_scripts">脚本</string>
+    <string name="nav_settings">设置</string>
     <string name="bt_status_connected">已连接</string>
     <string name="bt_status_connecting">连接中</string>
     <string name="bt_status_ready">待连接</string>

@@ -8,6 +8,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -88,65 +89,115 @@ fun TouchpadScreen(
         }
     }
 
-    Column(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
-        // Plain Hint & Settings Bar
-        Surface(
-            color = MaterialTheme.colorScheme.surface,
-            shape = MaterialTheme.shapes.medium,
-            modifier = Modifier
-                .fillMaxWidth()
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.medium)
+        val isLandscape = maxWidth > maxHeight && maxHeight < 520.dp
+
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
+            // Plain Hint & Settings Bar
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                shape = MaterialTheme.shapes.medium,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.medium)
             ) {
                 Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Icon(
-                        imageVector = if (isDragLocked) Icons.Filled.Mouse else Icons.Filled.TouchApp,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = if (isDragLocked) "拖拽选中中 (按住左键)" else gestureHudText,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1
-                    )
-                }
-                IconButton(
-                    onClick = { showSettingsSheet = true },
-                    modifier = Modifier.testTag("touchpad_settings_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Settings,
-                        contentDescription = "触控板设置",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = if (isDragLocked) Icons.Filled.Mouse else Icons.Filled.TouchApp,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = if (isDragLocked) "拖拽选中中 (按住左键)" else gestureHudText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                    }
+                    IconButton(
+                        onClick = { showSettingsSheet = true },
+                        modifier = Modifier.testTag("touchpad_settings_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Settings,
+                            contentDescription = "触控板设置",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
-        }
 
-        // Plain Matte Touchpad + Side Scroll Strip
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
+            // Main Area: In landscape, physical mouse buttons sit on the left so touchpad keeps full height
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (isLandscape) {
+                    Column(
+                        modifier = Modifier
+                            .width(88.dp)
+                            .fillMaxHeight(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        MousePhysicalButton(
+                            label = "左键",
+                            onClick = {
+                                hapticTap()
+                                onClickButton(HidKeyCodes.MOUSE_LEFT)
+                                gestureHudText = "左键点击"
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1.3f)
+                                .testTag("mouse_left_button")
+                        )
+                        MousePhysicalButton(
+                            label = "中键",
+                            onClick = {
+                                hapticTap()
+                                onClickButton(HidKeyCodes.MOUSE_MIDDLE)
+                                gestureHudText = "中键点击"
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(0.8f)
+                                .testTag("mouse_middle_button")
+                        )
+                        MousePhysicalButton(
+                            label = "右键",
+                            onClick = {
+                                hapticTap()
+                                onClickButton(HidKeyCodes.MOUSE_RIGHT)
+                                gestureHudText = "右键点击"
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1.3f)
+                                .testTag("mouse_right_button")
+                        )
+                    }
+                }
             val touchRingColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
             val surfaceBg = MaterialTheme.colorScheme.surface
 
@@ -322,44 +373,50 @@ fun TouchpadScreen(
             }
         }
 
-        // Plain Left / Middle / Right Buttons
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            MousePhysicalButton(
-                label = "左键",
-                onClick = {
-                    hapticTap()
-                    onClickButton(HidKeyCodes.MOUSE_LEFT)
-                    gestureHudText = "左键点击"
-                },
-                modifier = Modifier
-                    .weight(1.4f)
-                    .testTag("mouse_left_button")
-            )
-            MousePhysicalButton(
-                label = "中键",
-                onClick = {
-                    hapticTap()
-                    onClickButton(HidKeyCodes.MOUSE_MIDDLE)
-                    gestureHudText = "中键点击"
-                },
-                modifier = Modifier
-                    .weight(0.8f)
-                    .testTag("mouse_middle_button")
-            )
-            MousePhysicalButton(
-                label = "右键",
-                onClick = {
-                    hapticTap()
-                    onClickButton(HidKeyCodes.MOUSE_RIGHT)
-                    gestureHudText = "右键点击"
-                },
-                modifier = Modifier
-                    .weight(1.4f)
-                    .testTag("mouse_right_button")
-            )
+            if (!isLandscape) {
+                // Plain Left / Middle / Right Buttons (Portrait)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    MousePhysicalButton(
+                        label = "左键",
+                        onClick = {
+                            hapticTap()
+                            onClickButton(HidKeyCodes.MOUSE_LEFT)
+                            gestureHudText = "左键点击"
+                        },
+                        modifier = Modifier
+                            .weight(1.4f)
+                            .height(52.dp)
+                            .testTag("mouse_left_button")
+                    )
+                    MousePhysicalButton(
+                        label = "中键",
+                        onClick = {
+                            hapticTap()
+                            onClickButton(HidKeyCodes.MOUSE_MIDDLE)
+                            gestureHudText = "中键点击"
+                        },
+                        modifier = Modifier
+                            .weight(0.8f)
+                            .height(52.dp)
+                            .testTag("mouse_middle_button")
+                    )
+                    MousePhysicalButton(
+                        label = "右键",
+                        onClick = {
+                            hapticTap()
+                            onClickButton(HidKeyCodes.MOUSE_RIGHT)
+                            gestureHudText = "右键点击"
+                        },
+                        modifier = Modifier
+                            .weight(1.4f)
+                            .height(52.dp)
+                            .testTag("mouse_right_button")
+                    )
+                }
+            }
         }
     }
 
@@ -387,7 +444,6 @@ private fun MousePhysicalButton(
         shape = RoundedCornerShape(8.dp),
         color = MaterialTheme.colorScheme.surface,
         modifier = modifier
-            .height(52.dp)
             .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
     ) {
         Box(contentAlignment = Alignment.Center) {

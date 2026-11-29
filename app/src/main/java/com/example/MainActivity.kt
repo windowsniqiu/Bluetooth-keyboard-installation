@@ -9,20 +9,29 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Keyboard
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.outlined.TouchApp
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -31,6 +40,7 @@ import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,6 +65,7 @@ import com.example.ui.components.BluetoothConnectionSheet
 import com.example.ui.components.HidStatusTopBar
 import com.example.ui.screens.KeyboardScreen
 import com.example.ui.screens.ScriptsScreen
+import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.ShortcutsScreen
 import com.example.ui.screens.TouchpadScreen
 import com.example.ui.theme.BlueDeckTheme
@@ -94,6 +105,13 @@ enum class DeckDestination(
         selectedIcon = Icons.Filled.Terminal,
         unselectedIcon = Icons.Outlined.Terminal,
         testTag = "nav_tab_scripts"
+    ),
+    SETTINGS(
+        route = "settings",
+        labelRes = R.string.nav_settings,
+        selectedIcon = Icons.Filled.Settings,
+        unselectedIcon = Icons.Outlined.Settings,
+        testTag = "nav_tab_settings"
     )
 }
 
@@ -102,17 +120,22 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            BlueDeckTheme {
-                BlueDeckApp()
+            val context = LocalContext.current
+            val viewModel: MainViewModel = viewModel(factory = MainViewModel.provideFactory(context))
+            val touchpadSettings by viewModel.touchpadSettings.collectAsStateWithLifecycle()
+
+            BlueDeckTheme(
+                themeMode = touchpadSettings.themeMode,
+                themeColor = touchpadSettings.themeColor
+            ) {
+                BlueDeckApp(viewModel = viewModel)
             }
         }
     }
 }
 
 @Composable
-fun BlueDeckApp() {
-    val context = LocalContext.current
-    val viewModel: MainViewModel = viewModel(factory = MainViewModel.provideFactory(context))
+fun BlueDeckApp(viewModel: MainViewModel) {
     val hidState by viewModel.hidState.collectAsStateWithLifecycle()
     val touchpadSettings by viewModel.touchpadSettings.collectAsStateWithLifecycle()
     val shortcuts by viewModel.shortcuts.collectAsStateWithLifecycle()
@@ -137,7 +160,7 @@ fun BlueDeckApp() {
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val useNavigationRail = maxWidth >= 680.dp
+        val useNavigationRail = maxWidth > maxHeight || maxWidth >= 600.dp
 
         Scaffold(
             modifier = Modifier.fillMaxSize(),
@@ -156,9 +179,7 @@ fun BlueDeckApp() {
             bottomBar = {
                 if (!useNavigationRail) {
                     Column {
-                        androidx.compose.material3.HorizontalDivider(
-                            color = MaterialTheme.colorScheme.outlineVariant
-                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         NavigationBar(
                             containerColor = MaterialTheme.colorScheme.surface,
                             tonalElevation = 0.dp,
@@ -178,7 +199,8 @@ fun BlueDeckApp() {
                                     label = {
                                         Text(
                                             text = stringResource(dest.labelRes),
-                                            style = MaterialTheme.typography.labelMedium
+                                            style = MaterialTheme.typography.labelMedium,
+                                            maxLines = 1
                                         )
                                     },
                                     modifier = Modifier.testTag(dest.testTag)
@@ -197,33 +219,43 @@ fun BlueDeckApp() {
                 if (useNavigationRail) {
                     NavigationRail(
                         containerColor = MaterialTheme.colorScheme.surface,
-                        modifier = Modifier.fillMaxHeight()
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Left))
                     ) {
-                        DeckDestination.entries.forEach { dest ->
-                            val selected = currentDestination?.hierarchy?.any { it.route == dest.route } == true
-                            NavigationRailItem(
-                                selected = selected,
-                                onClick = { navigateToTab(dest.route) },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                        contentDescription = stringResource(dest.labelRes)
-                                    )
-                                },
-                                label = {
-                                    Text(
-                                        text = stringResource(dest.labelRes),
-                                        style = MaterialTheme.typography.labelMedium
-                                    )
-                                },
-                                modifier = Modifier.testTag(dest.testTag)
-                            )
+                        Column(
+                            modifier = Modifier.verticalScroll(rememberScrollState())
+                        ) {
+                            DeckDestination.entries.forEach { dest ->
+                                val selected = currentDestination?.hierarchy?.any { it.route == dest.route } == true
+                                NavigationRailItem(
+                                    selected = selected,
+                                    onClick = { navigateToTab(dest.route) },
+                                    icon = {
+                                        Icon(
+                                            imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                            contentDescription = stringResource(dest.labelRes)
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            text = stringResource(dest.labelRes),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1
+                                        )
+                                    },
+                                    modifier = Modifier.testTag(dest.testTag)
+                                )
+                            }
                         }
                     }
+                    VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
 
                 Box(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Right)),
                     contentAlignment = Alignment.TopCenter
                 ) {
                     NavHost(
@@ -231,7 +263,7 @@ fun BlueDeckApp() {
                         startDestination = DeckDestination.KEYBOARD.route,
                         modifier = Modifier
                             .fillMaxSize()
-                            .widthIn(max = 900.dp)
+                            .widthIn(max = 960.dp)
                     ) {
                         composable(DeckDestination.KEYBOARD.route) {
                             KeyboardScreen(
@@ -278,6 +310,23 @@ fun BlueDeckApp() {
                                 onSaveScript = viewModel::saveScript,
                                 onDuplicateScript = viewModel::duplicateScript,
                                 onDeleteScript = viewModel::deleteScript
+                            )
+                        }
+                        composable(DeckDestination.SETTINGS.route) {
+                            SettingsScreen(
+                                settings = touchpadSettings,
+                                hidState = hidState,
+                                onSetThemeMode = viewModel::setThemeMode,
+                                onSetThemeColor = viewModel::setThemeColor,
+                                onUpdatePointerSensitivity = viewModel::updatePointerSensitivity,
+                                onUpdateScrollSensitivity = viewModel::updateScrollSensitivity,
+                                onSetNaturalScroll = viewModel::setNaturalScroll,
+                                onSetTapToClick = viewModel::setTapToClick,
+                                onSetHapticFeedback = viewModel::setHapticFeedback,
+                                onOpenBluetoothSheet = {
+                                    viewModel.refreshBluetooth()
+                                    showBluetoothSheet = true
+                                }
                             )
                         }
                     }

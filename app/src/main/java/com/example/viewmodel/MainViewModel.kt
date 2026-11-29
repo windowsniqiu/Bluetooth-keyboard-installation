@@ -5,6 +5,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.data.AppDatabase
+import com.example.data.AppThemeColor
+import com.example.data.AppThemeMode
 import com.example.data.InputRepository
 import com.example.data.MacroScriptEntity
 import com.example.data.MacroScriptWithSteps
@@ -246,6 +248,14 @@ class MainViewModel(
 
     fun setHapticFeedback(enabled: Boolean) {
         viewModelScope.launch { repository.preferencesRepository.setHapticFeedback(enabled) }
+    }
+
+    fun setThemeMode(mode: AppThemeMode) {
+        viewModelScope.launch { repository.preferencesRepository.setThemeMode(mode) }
+    }
+
+    fun setThemeColor(color: AppThemeColor) {
+        viewModelScope.launch { repository.preferencesRepository.setThemeColor(color) }
     }
 
     // ==================== Custom Shortcuts ====================

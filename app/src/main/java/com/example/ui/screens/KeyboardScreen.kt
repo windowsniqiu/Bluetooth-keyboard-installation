@@ -8,6 +8,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -85,92 +86,173 @@ fun KeyboardScreen(
         }
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 8.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        // 1. Plain Quick Text Bar
-        Surface(
-            color = MaterialTheme.colorScheme.surface,
-            shape = MaterialTheme.shapes.medium,
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val isLandscape = maxWidth > maxHeight && maxHeight < 520.dp
+
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.medium)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 8.dp, vertical = if (isLandscape) 6.dp else 10.dp),
+            verticalArrangement = Arrangement.spacedBy(if (isLandscape) 8.dp else 12.dp)
         ) {
-            Column(
-                modifier = Modifier.padding(10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+            if (isLandscape) {
+                // Landscape: Quick text + Layout & Media side-by-side to save vertical height
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "当前按键: ${state.lastKeyLabel}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (state.effectiveModifiers != 0) {
-                        val modBadge = HidKeyCodes.formatModifierList(state.effectiveModifiers).joinToString("+")
-                        Text(
-                            text = "修饰键: $modBadge",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.SemiBold
-                        )
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface,
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier
+                            .weight(1.1f)
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.medium)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = state.quickText,
+                                onValueChange = onQuickTextChange,
+                                placeholder = {
+                                    Text(
+                                        "输入英文/命令 (${state.lastKeyLabel})",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("quick_text_input")
+                            )
+                            Button(
+                                onClick = {
+                                    performHaptic()
+                                    onSendQuickText()
+                                },
+                                enabled = state.quickText.isNotEmpty() && !state.isSendingText,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("send_quick_text_button")
+                            ) {
+                                Text(if (state.isSendingText) "发送中" else "发送")
+                            }
+                        }
+                    }
+
+                    Column(
+                        modifier = Modifier.weight(0.9f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            KeyboardLayoutMode.entries.forEach { mode ->
+                                FilterChip(
+                                    selected = state.layoutMode == mode,
+                                    onClick = { onLayoutModeChange(mode) },
+                                    label = {
+                                        Text(
+                                            text = mode.title,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1
+                                        )
+                                    },
+                                    modifier = Modifier.testTag("layout_tab_${mode.name.lowercase()}")
+                                )
+                            }
+                        }
                     }
                 }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+            } else {
+                // Portrait: Stacked Quick Text Bar
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.medium)
                 ) {
-                    OutlinedTextField(
-                        value = state.quickText,
-                        onValueChange = onQuickTextChange,
-                        placeholder = {
-                            Text(
-                                "输入英文或命令并发送到电脑",
-                                style = MaterialTheme.typography.bodySmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        },
-                        singleLine = true,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("quick_text_input")
-                    )
-                    Button(
-                        onClick = {
-                            performHaptic()
-                            onSendQuickText()
-                        },
-                        enabled = state.quickText.isNotEmpty() && !state.isSendingText,
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-                        modifier = Modifier
-                            .heightIn(min = 50.dp)
-                            .testTag("send_quick_text_button")
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.Send,
-                            contentDescription = "发送文本",
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(if (state.isSendingText) "发送中" else "发送")
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "当前按键: ${state.lastKeyLabel}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (state.effectiveModifiers != 0) {
+                                val modBadge = HidKeyCodes.formatModifierList(state.effectiveModifiers).joinToString("+")
+                                Text(
+                                    text = "修饰键: $modBadge",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = state.quickText,
+                                onValueChange = onQuickTextChange,
+                                placeholder = {
+                                    Text(
+                                        "输入英文或命令并发送到电脑",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("quick_text_input")
+                            )
+                            Button(
+                                onClick = {
+                                    performHaptic()
+                                    onSendQuickText()
+                                },
+                                enabled = state.quickText.isNotEmpty() && !state.isSendingText,
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                                modifier = Modifier
+                                    .heightIn(min = 50.dp)
+                                    .testTag("send_quick_text_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.Send,
+                                    contentDescription = "发送文本",
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(if (state.isSendingText) "发送中" else "发送")
+                            }
+                        }
                     }
                 }
             }
-        }
 
         // 2. Plain Sticky Modifiers
         Row(
@@ -211,57 +293,59 @@ fun KeyboardScreen(
             )
         }
 
-        // 3. Layout Switch & Plain Media Bar
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            KeyboardLayoutMode.entries.forEach { mode ->
-                FilterChip(
-                    selected = state.layoutMode == mode,
-                    onClick = { onLayoutModeChange(mode) },
-                    label = {
-                        Text(
-                            text = mode.title,
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = 1
-                        )
-                    },
-                    modifier = Modifier.testTag("layout_tab_${mode.name.lowercase()}")
-                )
-            }
-        }
-
-        Surface(
-            color = MaterialTheme.colorScheme.surface,
-            shape = MaterialTheme.shapes.medium,
-            modifier = Modifier
-                .fillMaxWidth()
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.medium)
-        ) {
+        // 3. Layout Switch & Plain Media Bar (Portrait only for layout chips; media stays accessible)
+        if (!isLandscape) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                MediaIconButton(Icons.Filled.SkipPrevious, "上一曲") {
-                    performHaptic(); onTapConsumerKey(HidKeyCodes.CONSUMER_PREV_TRACK)
+                KeyboardLayoutMode.entries.forEach { mode ->
+                    FilterChip(
+                        selected = state.layoutMode == mode,
+                        onClick = { onLayoutModeChange(mode) },
+                        label = {
+                            Text(
+                                text = mode.title,
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1
+                            )
+                        },
+                        modifier = Modifier.testTag("layout_tab_${mode.name.lowercase()}")
+                    )
                 }
-                MediaIconButton(Icons.Filled.PlayArrow, "播放或暂停") {
-                    performHaptic(); onTapConsumerKey(HidKeyCodes.CONSUMER_PLAY_PAUSE)
-                }
-                MediaIconButton(Icons.Filled.SkipNext, "下一曲") {
-                    performHaptic(); onTapConsumerKey(HidKeyCodes.CONSUMER_NEXT_TRACK)
-                }
-                MediaIconButton(Icons.AutoMirrored.Filled.VolumeOff, "静音") {
-                    performHaptic(); onTapConsumerKey(HidKeyCodes.CONSUMER_MUTE)
-                }
-                MediaIconButton(Icons.AutoMirrored.Filled.VolumeDown, "音量减") {
-                    performHaptic(); onTapConsumerKey(HidKeyCodes.CONSUMER_VOLUME_DOWN)
-                }
-                MediaIconButton(Icons.AutoMirrored.Filled.VolumeUp, "音量加") {
-                    performHaptic(); onTapConsumerKey(HidKeyCodes.CONSUMER_VOLUME_UP)
+            }
+
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.medium)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    MediaIconButton(Icons.Filled.SkipPrevious, "上一曲") {
+                        performHaptic(); onTapConsumerKey(HidKeyCodes.CONSUMER_PREV_TRACK)
+                    }
+                    MediaIconButton(Icons.Filled.PlayArrow, "播放或暂停") {
+                        performHaptic(); onTapConsumerKey(HidKeyCodes.CONSUMER_PLAY_PAUSE)
+                    }
+                    MediaIconButton(Icons.Filled.SkipNext, "下一曲") {
+                        performHaptic(); onTapConsumerKey(HidKeyCodes.CONSUMER_NEXT_TRACK)
+                    }
+                    MediaIconButton(Icons.AutoMirrored.Filled.VolumeOff, "静音") {
+                        performHaptic(); onTapConsumerKey(HidKeyCodes.CONSUMER_MUTE)
+                    }
+                    MediaIconButton(Icons.AutoMirrored.Filled.VolumeDown, "音量减") {
+                        performHaptic(); onTapConsumerKey(HidKeyCodes.CONSUMER_VOLUME_DOWN)
+                    }
+                    MediaIconButton(Icons.AutoMirrored.Filled.VolumeUp, "音量加") {
+                        performHaptic(); onTapConsumerKey(HidKeyCodes.CONSUMER_VOLUME_UP)
+                    }
                 }
             }
         }
@@ -303,6 +387,7 @@ fun KeyboardScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 4.dp)
         )
+        }
     }
 }
 
