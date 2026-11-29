@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">蓝牙键鼠</string>
+    <string name="nav_keyboard">键盘</string>
+    <string name="nav_touchpad">触控板</string>
+    <string name="nav_shortcuts">快捷键</string>
+    <string name="nav_scripts">脚本</string>
+    <string name="bt_status_connected">已连接</string>
+    <string name="bt_status_connecting">连接中</string>
+    <string name="bt_status_ready">待连接</string>
+    <string name="bt_status_no_permission">需蓝牙权限</string>
+    <string name="bt_status_bt_off">蓝牙未开启</string>
+    <string name="bt_status_unsupported">仅硬件预览</string>
+</resources>

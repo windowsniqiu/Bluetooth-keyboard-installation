@@ -1,0 +1,78 @@
+package com.example.data
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Transaction
+import androidx.room.Update
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface ShortcutDao {
+    @Query("SELECT * FROM shortcuts ORDER BY sortOrder ASC, id ASC")
+    fun observeAll(): Flow<List<ShortcutEntity>>
+
+    @Query("SELECT COUNT(*) FROM shortcuts")
+    suspend fun count(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(items: List<ShortcutEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(item: ShortcutEntity): Long
+
+    @Query("DELETE FROM shortcuts WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}
+
+@Dao
+interface MacroScriptDao {
+    @Transaction
+    @Query("SELECT * FROM macro_scripts ORDER BY updatedAt DESC, id DESC")
+    fun observeAllWithSteps(): Flow<List<MacroScriptWithSteps>>
+
+    @Query("SELECT COUNT(*) FROM macro_scripts")
+    suspend fun count(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertScript(script: MacroScriptEntity): Long
+
+    @Update
+    suspend fun updateScript(script: MacroScriptEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSteps(steps: List<MacroStepEntity>)
+
+    @Query("DELETE FROM macro_steps WHERE scriptId = :scriptId")
+    suspend fun deleteStepsForScript(scriptId: Long)
+
+    @Query("DELETE FROM macro_scripts WHERE id = :scriptId")
+    suspend fun deleteScriptById(scriptId: Long)
+
+    @Transaction
+    suspend fun saveScriptWithSteps(
+        script: MacroScriptEntity,
+        steps: List<MacroStepEntity>
+    ): Long {
+        val now = System.currentTimeMillis()
+        val scriptId = if (script.id == 0L) {
+            insertScript(script.copy(createdAt = now, updatedAt = now))
+        } else {
+            updateScript(script.copy(updatedAt = now))
+            deleteStepsForScript(script.id)
+            script.id
+        }
+        val normalizedSteps = steps.mapIndexed { index, step ->
+            step.copy(
+                id = 0L,
+                scriptId = scriptId,
+                stepOrder = index
+            )
+        }
+        if (normalizedSteps.isNotEmpty()) {
+            insertSteps(normalizedSteps)
+        }
+        return scriptId
+    }
+}
