@@ -1,7 +1,6 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -23,7 +22,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -34,9 +32,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Timer
@@ -69,7 +65,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -117,7 +112,7 @@ fun ScriptsScreen(
                 contentColor = MaterialTheme.colorScheme.onPrimary,
                 modifier = Modifier.testTag("add_script_fab")
             ) {
-                Icon(Icons.Filled.Add, contentDescription = "新建按键自动输入脚本")
+                Icon(Icons.Filled.Add, contentDescription = "新建脚本")
             }
         }
     ) { innerPadding ->
@@ -125,21 +120,20 @@ fun ScriptsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(horizontal = 14.dp, vertical = 8.dp),
+                .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Live Script Execution Progress Banner
             AnimatedVisibility(visible = executionState.isRunning) {
                 Surface(
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
-                    shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = MaterialTheme.shapes.medium,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .border(1.5.dp, MaterialTheme.colorScheme.primary, MaterialTheme.shapes.large)
+                        .border(1.dp, MaterialTheme.colorScheme.primary, MaterialTheme.shapes.medium)
                         .testTag("macro_running_banner")
                 ) {
                     Column(
-                        modifier = Modifier.padding(14.dp),
+                        modifier = Modifier.padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Row(
@@ -149,21 +143,20 @@ fun ScriptsScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 val loopText = if (executionState.totalLoops == 0) {
-                                    "循环执行中 · 第 ${executionState.currentLoop} 轮"
+                                    "第 ${executionState.currentLoop} 轮"
                                 } else {
-                                    "执行中 (${executionState.currentLoop}/${executionState.totalLoops} 轮)"
+                                    "${executionState.currentLoop}/${executionState.totalLoops} 轮"
                                 }
                                 Text(
                                     text = "${executionState.scriptName} · $loopText",
                                     style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = "步骤 ${executionState.currentStepIndex + 1}/${executionState.totalSteps}: ${executionState.currentStepLabel}",
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.primary
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             Button(
@@ -187,10 +180,7 @@ fun ScriptsScreen(
                         } else 0f
                         LinearProgressIndicator(
                             progress = { progress },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(6.dp)
-                                .clip(RoundedCornerShape(3.dp))
+                            modifier = Modifier.fillMaxWidth().height(4.dp)
                         )
                     }
                 }
@@ -209,12 +199,12 @@ fun ScriptsScreen(
                         Icon(
                             imageVector = Icons.Filled.Terminal,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(48.dp)
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(40.dp)
                         )
                         Text("暂无自动按键脚本", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            text = "点击右下角 + 录制或编排预设按键序列，一键按顺序自动输入到电脑",
+                            text = "点击右下角 + 录入按键步骤，一键按顺序自动执行",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -222,7 +212,7 @@ fun ScriptsScreen(
                 }
             } else {
                 LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                     contentPadding = PaddingValues(bottom = 84.dp)
                 ) {
                     items(scripts, key = { it.script.id }) { item ->
@@ -273,25 +263,24 @@ private fun MacroScriptCard(
     val steps = item.orderedSteps
     val loopLabel = when (item.script.repeatCount) {
         0 -> "无限循环"
-        1 -> "单次执行"
-        else -> "循环 ${item.script.repeatCount} 次"
+        1 -> "单次"
+        else -> "${item.script.repeatCount}次"
     }
 
     Surface(
-        shape = MaterialTheme.shapes.large,
+        shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 2.dp,
         modifier = Modifier
             .fillMaxWidth()
             .border(
-                width = if (isRunning) 1.5.dp else 1.dp,
+                width = 1.dp,
                 color = if (isRunning) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                shape = MaterialTheme.shapes.large
+                shape = MaterialTheme.shapes.medium
             )
             .testTag("script_card_${item.script.id}")
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
@@ -317,31 +306,13 @@ private fun MacroScriptCard(
                     }
                 }
 
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    shape = RoundedCornerShape(8.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Repeat,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(13.dp)
-                        )
-                        Text(
-                            text = "$loopLabel · ${steps.size} 步",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
+                Text(
+                    text = "$loopLabel · ${steps.size} 步",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
 
-            // Ordered Step Pipeline Preview
             if (steps.isNotEmpty()) {
                 Row(
                     modifier = Modifier
@@ -354,22 +325,22 @@ private fun MacroScriptCard(
                         val isStepActive = isRunning && idx == activeStepIndex
                         Surface(
                             color = if (isStepActive) {
-                                MaterialTheme.colorScheme.primaryContainer
+                                MaterialTheme.colorScheme.primary
                             } else {
-                                MaterialTheme.colorScheme.surfaceContainerLow
+                                MaterialTheme.colorScheme.surfaceVariant
                             },
-                            shape = RoundedCornerShape(8.dp),
+                            shape = RoundedCornerShape(4.dp),
                             modifier = Modifier.border(
                                 1.dp,
-                                if (isStepActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                                RoundedCornerShape(8.dp)
+                                MaterialTheme.colorScheme.outlineVariant,
+                                RoundedCornerShape(4.dp)
                             )
                         ) {
                             Text(
                                 text = "${idx + 1}. ${step.label}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (isStepActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                color = if (isStepActive) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
                             )
                         }
                         if (idx < steps.lastIndex) {
@@ -383,24 +354,23 @@ private fun MacroScriptCard(
                 }
             }
 
-            // Action Row
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     IconButton(
                         onClick = onEdit,
                         modifier = Modifier.testTag("edit_script_${item.script.id}")
                     ) {
-                        Icon(Icons.Filled.Edit, contentDescription = "编辑脚本")
+                        Icon(Icons.Filled.Edit, contentDescription = "编辑脚本", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     IconButton(
                         onClick = onDuplicate,
                         modifier = Modifier.testTag("duplicate_script_${item.script.id}")
                     ) {
-                        Icon(Icons.Filled.ContentCopy, contentDescription = "复制脚本")
+                        Icon(Icons.Filled.ContentCopy, contentDescription = "复制脚本", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     IconButton(
                         onClick = onDelete,
@@ -409,7 +379,7 @@ private fun MacroScriptCard(
                         Icon(
                             Icons.Filled.Delete,
                             contentDescription = "删除脚本",
-                            tint = MaterialTheme.colorScheme.error
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -422,24 +392,24 @@ private fun MacroScriptCard(
                             contentColor = MaterialTheme.colorScheme.onError
                         ),
                         modifier = Modifier
-                            .heightIn(min = 44.dp)
+                            .heightIn(min = 42.dp)
                             .testTag("stop_script_${item.script.id}")
                     ) {
-                        Icon(Icons.Filled.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Filled.Stop, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("停止运行")
+                        Text("停止")
                     }
                 } else {
                     Button(
                         onClick = onRun,
                         enabled = steps.isNotEmpty(),
                         modifier = Modifier
-                            .heightIn(min = 44.dp)
+                            .heightIn(min = 42.dp)
                             .testTag("run_script_${item.script.id}")
                     ) {
-                        Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("运行脚本")
+                        Text("运行")
                     }
                 }
             }
@@ -487,7 +457,7 @@ fun ScriptEditorSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = if (isNew) "新建按键自动输入脚本" else "编辑脚本与录制按键",
+                text = if (isNew) "新建脚本" else "编辑脚本",
                 style = MaterialTheme.typography.titleLarge
             )
 
@@ -495,7 +465,7 @@ fun ScriptEditorSheet(
                 value = name,
                 onValueChange = { name = it },
                 label = { Text("脚本名称") },
-                placeholder = { Text("例如：自动输入命令 / 批量表单填写") },
+                placeholder = { Text("例如：自动输入命令") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().testTag("script_name_input")
             )
@@ -503,18 +473,17 @@ fun ScriptEditorSheet(
             OutlinedTextField(
                 value = description,
                 onValueChange = { description = it },
-                label = { Text("脚本说明 (可选)") },
+                label = { Text("说明 (可选)") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
 
-            // Loop Count & Default Step Delay
-            Text("循环次数", style = MaterialTheme.typography.titleSmall)
+            Text("执行次数", style = MaterialTheme.typography.titleSmall)
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                listOf(1 to "1次", 2 to "2次", 3 to "3次", 5 to "5次", 10 to "10次", 0 to "无限循环").forEach { (cnt, lbl) ->
+                listOf(1 to "1次", 2 to "2次", 3 to "3次", 5 to "5次", 10 to "10次", 0 to "循环").forEach { (cnt, lbl) ->
                     FilterChip(
                         selected = repeatCount == cnt,
                         onClick = { repeatCount = cnt },
@@ -528,7 +497,7 @@ fun ScriptEditorSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("默认按键间隔", style = MaterialTheme.typography.titleSmall)
+                Text("默认间隔", style = MaterialTheme.typography.titleSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(50, 120, 250, 500).forEach { ms ->
                         FilterChip(
@@ -542,54 +511,39 @@ fun ScriptEditorSheet(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-            // Interactive Keystroke Recorder Toggle
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
+                    Text("按键录制", style = MaterialTheme.typography.titleSmall)
                     Text(
-                        text = "按键录制面板 (逐个录入步骤)",
-                        style = MaterialTheme.typography.titleSmall
-                    )
-                    Text(
-                        text = "点击下方按键将按顺序自动加入执行队列",
+                        text = "点击按键即按顺序添加到下方队列",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                FilledTonalButton(
+                OutlinedButton(
                     onClick = { isRecording = !isRecording },
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = if (isRecording) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer
-                    ),
                     modifier = Modifier.testTag("toggle_record_deck_button")
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(if (isRecording) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(if (isRecording) "收起录制盘" else "录制按键")
+                    Text(if (isRecording) "收起录制" else "展开录制")
                 }
             }
 
             AnimatedVisibility(visible = isRecording) {
                 Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    color = MaterialTheme.colorScheme.surfaceVariant,
                     shape = MaterialTheme.shapes.medium,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f), MaterialTheme.shapes.medium)
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.medium)
                 ) {
                     Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        // Text step / split-to-keys recorder
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -598,7 +552,7 @@ fun ScriptEditorSheet(
                             OutlinedTextField(
                                 value = quickRecordText,
                                 onValueChange = { quickRecordText = it },
-                                placeholder = { Text("输入文本段落或命令…", style = MaterialTheme.typography.bodySmall) },
+                                placeholder = { Text("输入文本或命令", style = MaterialTheme.typography.bodySmall) },
                                 singleLine = true,
                                 modifier = Modifier.weight(1f)
                             )
@@ -655,18 +609,11 @@ fun ScriptEditorSheet(
                             }
                         }
 
-                        // Delay Quick Insert Row
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.Timer,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.secondary,
-                                modifier = Modifier.size(16.dp)
-                            )
                             Text("插入延时:", style = MaterialTheme.typography.labelSmall)
                             listOf(200, 500, 1000, 2000).forEach { ms ->
                                 Surface(
@@ -682,20 +629,19 @@ fun ScriptEditorSheet(
                                             )
                                         )
                                     },
-                                    color = MaterialTheme.colorScheme.secondaryContainer,
-                                    shape = RoundedCornerShape(6.dp)
+                                    color = MaterialTheme.colorScheme.surface,
+                                    shape = RoundedCornerShape(4.dp),
+                                    modifier = Modifier.border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(4.dp))
                                 ) {
                                     Text(
                                         text = "+${ms}ms",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
                                     )
                                 }
                             }
                         }
 
-                        // Modifier Selector for Next Recorded Key
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -715,7 +661,6 @@ fun ScriptEditorSheet(
                             }
                         }
 
-                        // Key Category Tabs
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -731,7 +676,6 @@ fun ScriptEditorSheet(
                             }
                         }
 
-                        // Tap any key to record step!
                         val keys = remember(recordKeyCategory) {
                             HidKeyCodes.ALL_KEYS.filter { it.category == recordKeyCategory }
                         }
@@ -771,23 +715,16 @@ fun ScriptEditorSheet(
                                             recordMods = 0
                                         }
                                     },
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    shape = RoundedCornerShape(7.dp),
+                                    color = MaterialTheme.colorScheme.surface,
+                                    shape = RoundedCornerShape(6.dp),
                                     modifier = Modifier
                                         .heightIn(min = 38.dp)
-                                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(7.dp))
+                                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(6.dp))
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
+                                    Box(
+                                        contentAlignment = Alignment.Center,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Filled.FiberManualRecord,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.error,
-                                            modifier = Modifier.size(8.dp)
-                                        )
-                                        Spacer(Modifier.width(4.dp))
                                         Text(
                                             text = spec.shortLabel,
                                             style = MaterialTheme.typography.labelMedium,
@@ -801,19 +738,15 @@ fun ScriptEditorSheet(
                 }
             }
 
-            // Recorded Steps List
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "预设执行队列 (${steps.size} 步)",
-                    style = MaterialTheme.typography.titleSmall
-                )
+                Text("执行队列 (${steps.size} 步)", style = MaterialTheme.typography.titleSmall)
                 if (steps.isNotEmpty()) {
                     TextButton(onClick = { steps.clear() }) {
-                        Text("清空步骤", color = MaterialTheme.colorScheme.error)
+                        Text("清空", color = MaterialTheme.colorScheme.error)
                     }
                 }
             }
@@ -821,21 +754,21 @@ fun ScriptEditorSheet(
             if (steps.isEmpty()) {
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceVariant,
-                    shape = MaterialTheme.shapes.medium,
+                    shape = MaterialTheme.shapes.small,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "尚未录制任何按键步骤，请在上方录制面板点击按键、插入文本或延时。",
+                        text = "暂无步骤，请在上方按键面板点击按键或输入文本。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(14.dp)
+                        modifier = Modifier.padding(12.dp)
                     )
                 }
             } else {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     steps.forEachIndexed { index, step ->
                         Surface(
-                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            color = MaterialTheme.colorScheme.surface,
                             shape = MaterialTheme.shapes.small,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -844,7 +777,7 @@ fun ScriptEditorSheet(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
@@ -852,18 +785,12 @@ fun ScriptEditorSheet(
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier.weight(1f)
                                 ) {
-                                    Surface(
-                                        color = MaterialTheme.colorScheme.primaryContainer,
-                                        shape = RoundedCornerShape(6.dp)
-                                    ) {
-                                        Text(
-                                            text = "${index + 1}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            fontWeight = FontWeight.Bold,
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                                        )
-                                    }
+                                    Text(
+                                        text = "${index + 1}.",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
                                     Spacer(Modifier.width(8.dp))
                                     Column {
                                         Text(
@@ -876,7 +803,7 @@ fun ScriptEditorSheet(
                                         Text(
                                             text = "${MacroStepType.fromRaw(step.stepType).label} · 间隔 ${step.delayAfterMs}ms",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.primary
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                 }
@@ -886,11 +813,7 @@ fun ScriptEditorSheet(
                                         onClick = { editingStepDelayIndex = index },
                                         modifier = Modifier.size(34.dp)
                                     ) {
-                                        Icon(
-                                            Icons.Filled.Timer,
-                                            contentDescription = "调整间隔延时",
-                                            modifier = Modifier.size(16.dp)
-                                        )
+                                        Icon(Icons.Filled.Timer, contentDescription = "修改延时", modifier = Modifier.size(16.dp))
                                     }
                                     IconButton(
                                         onClick = {
@@ -902,11 +825,7 @@ fun ScriptEditorSheet(
                                         enabled = index > 0,
                                         modifier = Modifier.size(34.dp)
                                     ) {
-                                        Icon(
-                                            Icons.Filled.ArrowUpward,
-                                            contentDescription = "上移步骤",
-                                            modifier = Modifier.size(16.dp)
-                                        )
+                                        Icon(Icons.Filled.ArrowUpward, contentDescription = "上移", modifier = Modifier.size(16.dp))
                                     }
                                     IconButton(
                                         onClick = {
@@ -918,11 +837,7 @@ fun ScriptEditorSheet(
                                         enabled = index < steps.lastIndex,
                                         modifier = Modifier.size(34.dp)
                                     ) {
-                                        Icon(
-                                            Icons.Filled.ArrowDownward,
-                                            contentDescription = "下移步骤",
-                                            modifier = Modifier.size(16.dp)
-                                        )
+                                        Icon(Icons.Filled.ArrowDownward, contentDescription = "下移", modifier = Modifier.size(16.dp))
                                     }
                                     IconButton(
                                         onClick = { steps.removeAt(index) },
@@ -930,7 +845,7 @@ fun ScriptEditorSheet(
                                     ) {
                                         Icon(
                                             Icons.Filled.Close,
-                                            contentDescription = "删除步骤",
+                                            contentDescription = "删除",
                                             tint = MaterialTheme.colorScheme.error,
                                             modifier = Modifier.size(16.dp)
                                         )
@@ -956,7 +871,7 @@ fun ScriptEditorSheet(
                 }
                 Button(
                     onClick = {
-                        val finalName = name.trim().ifEmpty { "自定义按键脚本 (${steps.size} 步)" }
+                        val finalName = name.trim().ifEmpty { "自定义脚本 (${steps.size} 步)" }
                         onSave(
                             initial.script.copy(
                                 name = finalName,
@@ -973,7 +888,7 @@ fun ScriptEditorSheet(
                         .heightIn(min = 48.dp)
                         .testTag("save_script_button")
                 ) {
-                    Text("保存脚本")
+                    Text("保存")
                 }
             }
         }
@@ -992,7 +907,7 @@ fun ScriptEditorSheet(
                     OutlinedTextField(
                         value = delayText,
                         onValueChange = { txt -> delayText = txt.filter { it.isDigit() } },
-                        label = { Text("执行后延时 (毫秒 ms)") },
+                        label = { Text("执行后延时 (ms)") },
                         singleLine = true
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

@@ -1,5 +1,6 @@
 package com.example.ui.theme
 
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
@@ -9,80 +10,84 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
-private val DarkDeckColorScheme = darkColorScheme(
-    primary = CyanElectric,
-    onPrimary = OnCyanDark,
-    primaryContainer = CyanContainerDark,
-    onPrimaryContainer = CyanElectricBright,
-    secondary = AmberPulse,
-    onSecondary = Color(0xFF1F1400),
-    secondaryContainer = AmberContainerDark,
-    onSecondaryContainer = Color(0xFFFDE68A),
-    tertiary = EmeraldSignal,
-    onTertiary = Color(0xFF022117),
-    tertiaryContainer = EmeraldContainerDark,
-    onTertiaryContainer = Color(0xFFA7F3D0),
-    error = CoralAlert,
-    onError = Color(0xFF2B0711),
-    errorContainer = CoralContainerDark,
-    onErrorContainer = Color(0xFFFECDD3),
-    background = ObsidianBg,
-    onBackground = TextPrimaryDark,
-    surface = ObsidianSurface,
-    onSurface = TextPrimaryDark,
-    surfaceVariant = ObsidianSurfaceHigh,
-    onSurfaceVariant = TextSecondaryDark,
-    surfaceContainerLowest = ObsidianBg,
-    surfaceContainerLow = ObsidianSurface,
-    surfaceContainer = ObsidianSurfaceHigh,
-    surfaceContainerHigh = ObsidianSurfaceHighest,
-    surfaceContainerHighest = Color(0xFF2B354D),
-    outline = ObsidianOutline,
-    outlineVariant = ObsidianOutlineSubtle
+private val PlainLightColorScheme = lightColorScheme(
+    primary = PlainPrimaryLight,
+    onPrimary = Color.White,
+    primaryContainer = PlainPrimaryContainerLight,
+    onPrimaryContainer = PlainTextPrimaryLight,
+    secondary = PlainSecondaryLight,
+    onSecondary = Color.White,
+    secondaryContainer = PlainSecondaryContainerLight,
+    onSecondaryContainer = PlainTextPrimaryLight,
+    tertiary = PlainConnectedGreen,
+    onTertiary = Color.White,
+    tertiaryContainer = PlainConnectedBg,
+    onTertiaryContainer = Color(0xFF14532D),
+    error = PlainErrorRed,
+    onError = Color.White,
+    errorContainer = PlainErrorBg,
+    onErrorContainer = Color(0xFF7F1D1D),
+    background = PlainBgLight,
+    onBackground = PlainTextPrimaryLight,
+    surface = PlainSurfaceLight,
+    onSurface = PlainTextPrimaryLight,
+    surfaceVariant = PlainSurfaceAltLight,
+    onSurfaceVariant = PlainTextSecondaryLight,
+    surfaceContainerLowest = PlainSurfaceLight,
+    surfaceContainerLow = PlainBgLight,
+    surfaceContainer = PlainSurfaceAltLight,
+    surfaceContainerHigh = PlainSurfaceHighLight,
+    surfaceContainerHighest = Color(0xFFD8DCE3),
+    outline = PlainBorderLight,
+    outlineVariant = PlainBorderSubtleLight
 )
 
-private val LightDeckColorScheme = lightColorScheme(
-    primary = CyanDeep,
-    onPrimary = Color.White,
-    primaryContainer = CyanContainerLight,
-    onPrimaryContainer = Color(0xFF063754),
-    secondary = AmberDeep,
-    onSecondary = Color.White,
-    secondaryContainer = Color(0xFFFEF3C7),
-    onSecondaryContainer = Color(0xFF451A03),
-    tertiary = Color(0xFF059669),
-    onTertiary = Color.White,
-    tertiaryContainer = Color(0xFFD1FAE5),
-    onTertiaryContainer = Color(0xFF064E3B),
-    error = Color(0xFFE11D48),
-    onError = Color.White,
-    background = SilverBg,
-    onBackground = TextPrimaryLight,
-    surface = SilverSurface,
-    onSurface = TextPrimaryLight,
-    surfaceVariant = SilverSurfaceHigh,
-    onSurfaceVariant = TextSecondaryLight,
-    surfaceContainerLow = SilverSurface,
-    surfaceContainer = SilverSurfaceHigh,
-    surfaceContainerHigh = SilverSurfaceHighest,
-    outline = SilverOutline,
-    outlineVariant = Color(0xFFD1DCEB)
+private val PlainDarkColorScheme = darkColorScheme(
+    primary = PlainPrimaryDark,
+    onPrimary = Color(0xFF101828),
+    primaryContainer = PlainPrimaryContainerDark,
+    onPrimaryContainer = PlainTextPrimaryDark,
+    secondary = PlainTextSecondaryDark,
+    onSecondary = Color(0xFF101828),
+    secondaryContainer = PlainSurfaceAltDark,
+    onSecondaryContainer = PlainTextPrimaryDark,
+    tertiary = PlainConnectedGreenDark,
+    onTertiary = Color(0xFF052E16),
+    tertiaryContainer = PlainConnectedBgDark,
+    onTertiaryContainer = Color(0xFFBBF7D0),
+    error = PlainErrorRedDark,
+    onError = Color(0xFF450A0A),
+    errorContainer = PlainErrorBgDark,
+    onErrorContainer = Color(0xFFFECACA),
+    background = PlainBgDark,
+    onBackground = PlainTextPrimaryDark,
+    surface = PlainSurfaceDark,
+    onSurface = PlainTextPrimaryDark,
+    surfaceVariant = PlainSurfaceAltDark,
+    onSurfaceVariant = PlainTextSecondaryDark,
+    surfaceContainerLowest = PlainBgDark,
+    surfaceContainerLow = PlainSurfaceDark,
+    surfaceContainer = PlainSurfaceAltDark,
+    surfaceContainerHigh = PlainSurfaceHighDark,
+    surfaceContainerHighest = Color(0xFF383E48),
+    outline = PlainBorderDark,
+    outlineVariant = PlainBorderSubtleDark
 )
 
 val DeckShapes = Shapes(
-    extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(14.dp),
-    large = RoundedCornerShape(20.dp),
-    extraLarge = RoundedCornerShape(28.dp)
+    extraSmall = RoundedCornerShape(4.dp),
+    small = RoundedCornerShape(6.dp),
+    medium = RoundedCornerShape(8.dp),
+    large = RoundedCornerShape(10.dp),
+    extraLarge = RoundedCornerShape(14.dp)
 )
 
 @Composable
 fun BlueDeckTheme(
-    darkTheme: Boolean = true,
+    darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit
 ) {
-    val colorScheme = if (darkTheme) DarkDeckColorScheme else LightDeckColorScheme
+    val colorScheme = if (darkTheme) PlainDarkColorScheme else PlainLightColorScheme
 
     MaterialTheme(
         colorScheme = colorScheme,

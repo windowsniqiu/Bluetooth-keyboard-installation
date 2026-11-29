@@ -1,8 +1,6 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,12 +17,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -35,7 +31,6 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -55,8 +50,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -67,11 +60,6 @@ import com.example.data.ShortcutEntity
 import com.example.hid.HidKeyCodes
 import com.example.hid.HidKeySpec
 import com.example.hid.KeyCategory
-import com.example.ui.theme.AmberPulse
-import com.example.ui.theme.CoralAlert
-import com.example.ui.theme.CyanElectric
-import com.example.ui.theme.EmeraldSignal
-import com.example.ui.theme.VioletAccent
 
 @Composable
 fun ShortcutsScreen(
@@ -105,15 +93,14 @@ fun ShortcutsScreen(
                         name = "",
                         category = "自定义",
                         modifierMask = HidKeyCodes.MOD_CTRL,
-                        hidKeyCode = HidKeyCodes.KEY_C,
-                        colorTag = "cyan"
+                        hidKeyCode = HidKeyCodes.KEY_C
                     )
                 },
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
                 modifier = Modifier.testTag("add_shortcut_fab")
             ) {
-                Icon(Icons.Filled.Add, contentDescription = "新建自定义快捷键")
+                Icon(Icons.Filled.Add, contentDescription = "新建快捷键")
             }
         }
     ) { innerPadding ->
@@ -121,15 +108,14 @@ fun ShortcutsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(horizontal = 14.dp, vertical = 8.dp),
+                .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Category Filter Chips
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 categories.forEach { cat ->
                     FilterChip(
@@ -152,15 +138,12 @@ fun ShortcutsScreen(
                         Icon(
                             imageVector = Icons.Filled.Bolt,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(44.dp)
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(40.dp)
                         )
+                        Text("暂无快捷键映射", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            text = "该分类下暂无快捷键映射",
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        Text(
-                            text = "点击右下角 + 添加常用组合键（如 Ctrl+Shift+P）",
+                            text = "点击右下角 + 添加常用快捷键",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -169,8 +152,8 @@ fun ShortcutsScreen(
             } else {
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(minSize = 158.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(bottom = 84.dp)
                 ) {
                     items(filtered, key = { it.id }) { item ->
@@ -210,21 +193,12 @@ fun ShortcutsScreen(
     }
 }
 
-private fun resolveColorTag(tag: String): Color = when (tag) {
-    "amber" -> AmberPulse
-    "emerald" -> EmeraldSignal
-    "violet" -> VioletAccent
-    "rose" -> CoralAlert
-    else -> CyanElectric
-}
-
 @Composable
 private fun ShortcutTileCard(
     shortcut: ShortcutEntity,
     onTrigger: () -> Unit,
     onEdit: () -> Unit
 ) {
-    val accent = resolveColorTag(shortcut.colorTag)
     val comboLabel = HidKeyCodes.formatShortcutLabel(
         shortcut.modifierMask,
         shortcut.hidKeyCode,
@@ -233,52 +207,40 @@ private fun ShortcutTileCard(
 
     Surface(
         onClick = onTrigger,
-        shape = MaterialTheme.shapes.large,
+        shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 2.dp,
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.medium)
             .testTag("shortcut_card_${shortcut.id}")
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                Text(
+                    text = shortcut.category,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
                     modifier = Modifier.weight(1f)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(9.dp)
-                            .clip(CircleShape)
-                            .background(accent)
-                    )
-                    Text(
-                        text = shortcut.category,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1
-                    )
-                }
+                )
                 IconButton(
                     onClick = onEdit,
                     modifier = Modifier
-                        .size(32.dp)
+                        .size(30.dp)
                         .testTag("edit_shortcut_${shortcut.id}")
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Edit,
                         contentDescription = "编辑快捷键 ${shortcut.name}",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(15.dp)
                     )
                 }
             }
@@ -292,18 +254,18 @@ private fun ShortcutTileCard(
             )
 
             Surface(
-                color = accent.copy(alpha = 0.14f),
-                shape = RoundedCornerShape(8.dp),
-                modifier = Modifier.border(1.dp, accent.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                shape = RoundedCornerShape(4.dp),
+                modifier = Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(4.dp))
             ) {
                 Text(
                     text = comboLabel,
                     style = MaterialTheme.typography.labelMedium,
-                    color = accent,
-                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                 )
             }
         }
@@ -321,7 +283,6 @@ fun ShortcutEditorSheet(
 ) {
     var name by remember { mutableStateOf(initial.name) }
     var category by remember { mutableStateOf(initial.category) }
-    var colorTag by remember { mutableStateOf(initial.colorTag) }
     var modifierMask by remember { mutableIntStateOf(initial.modifierMask) }
     var hidKeyCode by remember { mutableIntStateOf(initial.hidKeyCode) }
     var consumerCode by remember { mutableIntStateOf(initial.consumerCode) }
@@ -345,7 +306,7 @@ fun ShortcutEditorSheet(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -353,7 +314,7 @@ fun ShortcutEditorSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = if (isNew) "新建自定义快捷键" else "编辑快捷键映射",
+                    text = if (isNew) "新建快捷键" else "编辑快捷键",
                     style = MaterialTheme.typography.titleLarge
                 )
                 if (!isNew) {
@@ -367,23 +328,23 @@ fun ShortcutEditorSheet(
                 }
             }
 
-            // Preview Banner
             Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                shape = MaterialTheme.shapes.medium,
-                modifier = Modifier.fillMaxWidth()
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                shape = MaterialTheme.shapes.small,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.small)
             ) {
                 Row(
-                    modifier = Modifier.padding(14.dp),
+                    modifier = Modifier.padding(12.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("映射按键组合", style = MaterialTheme.typography.bodyMedium)
+                    Text("按键组合", style = MaterialTheme.typography.bodyMedium)
                     Text(
                         text = previewCombo,
                         style = MaterialTheme.typography.titleSmall,
-                        color = resolveColorTag(colorTag),
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
             }
@@ -392,15 +353,14 @@ fun ShortcutEditorSheet(
                 value = name,
                 onValueChange = { name = it },
                 label = { Text("快捷键名称") },
-                placeholder = { Text("例如：格式化代码 / 截图 / 关闭窗口") },
+                placeholder = { Text("例如：格式化代码 / 截图") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().testTag("shortcut_name_input")
             )
 
-            // Category selection
-            Text("所属分组", style = MaterialTheme.typography.titleSmall)
+            Text("分组", style = MaterialTheme.typography.titleSmall)
             FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 listOf("自定义", "常用编辑", "窗口标签", "编程效率", "媒体控制").forEach { cat ->
@@ -412,34 +372,10 @@ fun ShortcutEditorSheet(
                 }
             }
 
-            // Color Accent selection
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text("标签色", style = MaterialTheme.typography.titleSmall)
-                listOf("cyan", "amber", "emerald", "violet", "rose").forEach { tag ->
-                    val c = resolveColorTag(tag)
-                    Box(
-                        modifier = Modifier
-                            .size(30.dp)
-                            .clip(CircleShape)
-                            .background(c)
-                            .border(
-                                width = if (colorTag == tag) 3.dp else 0.dp,
-                                color = if (colorTag == tag) MaterialTheme.colorScheme.onSurface else Color.Transparent,
-                                shape = CircleShape
-                            )
-                            .clickable { colorTag = tag }
-                    )
-                }
-            }
-
-            // Modifier toggles (only applicable when not consumer key)
-            Text("修饰键组合 (可多选)", style = MaterialTheme.typography.titleSmall)
+            Text("修饰键 (可多选)", style = MaterialTheme.typography.titleSmall)
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 listOf(
                     "Ctrl" to HidKeyCodes.MOD_CTRL,
@@ -460,8 +396,7 @@ fun ShortcutEditorSheet(
                 }
             }
 
-            // Key Picker Category
-            Text("选择主按键或媒体键", style = MaterialTheme.typography.titleSmall)
+            Text("主按键 / 媒体键", style = MaterialTheme.typography.titleSmall)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -472,10 +407,7 @@ fun ShortcutEditorSheet(
                     FilterChip(
                         selected = selectedKeyCat == cat,
                         onClick = { selectedKeyCat = cat },
-                        label = { Text(cat.displayName, style = MaterialTheme.typography.labelMedium) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer
-                        )
+                        label = { Text(cat.displayName, style = MaterialTheme.typography.labelMedium) }
                     )
                 }
             }
@@ -505,14 +437,14 @@ fun ShortcutEditorSheet(
                                 hidKeyCode = spec.usageId
                             }
                         },
-                        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                        shape = RoundedCornerShape(8.dp),
+                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+                        shape = RoundedCornerShape(6.dp),
                         modifier = Modifier
-                            .heightIn(min = 42.dp)
+                            .heightIn(min = 40.dp)
                             .border(
                                 1.dp,
-                                if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                                RoundedCornerShape(8.dp)
+                                if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                                RoundedCornerShape(6.dp)
                             )
                     ) {
                         Box(
@@ -522,7 +454,7 @@ fun ShortcutEditorSheet(
                             Text(
                                 text = spec.label,
                                 style = MaterialTheme.typography.labelMedium,
-                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
                             )
                         }
                     }
@@ -548,7 +480,6 @@ fun ShortcutEditorSheet(
                             initial.copy(
                                 name = finalName,
                                 category = category,
-                                colorTag = colorTag,
                                 modifierMask = if (consumerCode > 0) 0 else modifierMask,
                                 hidKeyCode = if (consumerCode > 0) 0 else hidKeyCode,
                                 consumerCode = consumerCode
@@ -561,7 +492,7 @@ fun ShortcutEditorSheet(
                         .heightIn(min = 48.dp)
                         .testTag("save_shortcut_button")
                 ) {
-                    Text("保存映射")
+                    Text("保存")
                 }
             }
         }

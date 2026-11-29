@@ -1,8 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -38,7 +35,6 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -51,8 +47,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -68,7 +62,7 @@ private data class KeyButtonSpec(
     val label: String,
     val usageId: Int,
     val weight: Float = 1f,
-    val isAccent: Boolean = false
+    val isModifierStyle: Boolean = false
 )
 
 @Composable
@@ -95,19 +89,19 @@ fun KeyboardScreen(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 1. Live HUD & Quick ASCII Text Transmitter
+        // 1. Plain Quick Text Bar
         Surface(
             color = MaterialTheme.colorScheme.surface,
-            shape = MaterialTheme.shapes.large,
+            shape = MaterialTheme.shapes.medium,
             modifier = Modifier
                 .fillMaxWidth()
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.medium)
         ) {
             Column(
-                modifier = Modifier.padding(12.dp),
+                modifier = Modifier.padding(10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(
@@ -116,26 +110,21 @@ fun KeyboardScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "当前触发: ${state.lastKeyLabel}",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
+                        text = "当前按键: ${state.lastKeyLabel}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
                     if (state.effectiveModifiers != 0) {
                         val modBadge = HidKeyCodes.formatModifierList(state.effectiveModifiers).joinToString("+")
-                        Surface(
-                            color = MaterialTheme.colorScheme.secondaryContainer,
-                            shape = RoundedCornerShape(6.dp)
-                        ) {
-                            Text(
-                                text = "修饰键: $modBadge",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                            )
-                        }
+                        Text(
+                            text = "修饰键: $modBadge",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
                 }
 
@@ -149,7 +138,7 @@ fun KeyboardScreen(
                         onValueChange = onQuickTextChange,
                         placeholder = {
                             Text(
-                                "输入英文/符号/命令并逐字发送到电脑…",
+                                "输入英文或命令并发送到电脑",
                                 style = MaterialTheme.typography.bodySmall,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -168,13 +157,13 @@ fun KeyboardScreen(
                         enabled = state.quickText.isNotEmpty() && !state.isSendingText,
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                         modifier = Modifier
-                            .heightIn(min = 52.dp)
+                            .heightIn(min = 50.dp)
                             .testTag("send_quick_text_button")
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.Send,
-                            contentDescription = "逐字发送文本",
-                            modifier = Modifier.size(18.dp)
+                            contentDescription = "发送文本",
+                            modifier = Modifier.size(16.dp)
                         )
                         Spacer(Modifier.width(4.dp))
                         Text(if (state.isSendingText) "发送中" else "发送")
@@ -183,10 +172,10 @@ fun KeyboardScreen(
             }
         }
 
-        // 2. Sticky Modifier Keys + Quick Media Strip
+        // 2. Plain Sticky Modifiers
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             ModifierKeyPill(
                 label = "Ctrl",
@@ -222,23 +211,15 @@ fun KeyboardScreen(
             )
         }
 
-        Text(
-            text = "提示：轻按修饰键生效一次，长按修饰键可持续锁定",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 4.dp)
-        )
-
-        // 3. Layout Mode Switch + Media Strip
+        // 3. Layout Switch & Plain Media Bar
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             KeyboardLayoutMode.entries.forEach { mode ->
-                val selected = state.layoutMode == mode
                 FilterChip(
-                    selected = selected,
+                    selected = state.layoutMode == mode,
                     onClick = { onLayoutModeChange(mode) },
                     label = {
                         Text(
@@ -247,25 +228,20 @@ fun KeyboardScreen(
                             maxLines = 1
                         )
                     },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                    ),
                     modifier = Modifier.testTag("layout_tab_${mode.name.lowercase()}")
                 )
             }
         }
 
-        // Quick Media Strip
         Surface(
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+            color = MaterialTheme.colorScheme.surface,
             shape = MaterialTheme.shapes.medium,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.medium)
         ) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -290,27 +266,43 @@ fun KeyboardScreen(
             }
         }
 
-        // 4. Mechanical Keycap Matrix
-        when (state.layoutMode) {
-            KeyboardLayoutMode.QWERTY -> QwertyKeyboardDeck(
-                onTapKey = { usage, lbl ->
-                    performHaptic()
-                    onTapKey(usage, lbl)
-                }
-            )
-            KeyboardLayoutMode.NAV_FUNC -> FunctionNavigationDeck(
-                onTapKey = { usage, lbl ->
-                    performHaptic()
-                    onTapKey(usage, lbl)
-                }
-            )
-            KeyboardLayoutMode.NUMPAD -> NumpadDeck(
-                onTapKey = { usage, lbl ->
-                    performHaptic()
-                    onTapKey(usage, lbl)
-                }
-            )
+        // 4. Plain Flat Keycap Area
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            shape = MaterialTheme.shapes.medium,
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.medium)
+                .padding(horizontal = 6.dp, vertical = 10.dp)
+        ) {
+            when (state.layoutMode) {
+                KeyboardLayoutMode.QWERTY -> QwertyKeyboardDeck(
+                    onTapKey = { usage, lbl ->
+                        performHaptic()
+                        onTapKey(usage, lbl)
+                    }
+                )
+                KeyboardLayoutMode.NAV_FUNC -> FunctionNavigationDeck(
+                    onTapKey = { usage, lbl ->
+                        performHaptic()
+                        onTapKey(usage, lbl)
+                    }
+                )
+                KeyboardLayoutMode.NUMPAD -> NumpadDeck(
+                    onTapKey = { usage, lbl ->
+                        performHaptic()
+                        onTapKey(usage, lbl)
+                    }
+                )
+            }
         }
+
+        Text(
+            text = "轻按修饰键单次生效，长按可持续锁定",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 4.dp)
+        )
     }
 }
 
@@ -324,7 +316,7 @@ private fun MediaIconButton(
         Icon(
             imageVector = icon,
             contentDescription = description,
-            tint = MaterialTheme.colorScheme.onSurface
+            tint = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }
@@ -339,31 +331,17 @@ private fun ModifierKeyPill(
     onLongPress: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val bgColor by animateColorAsState(
-        targetValue = when {
-            isLocked -> MaterialTheme.colorScheme.secondaryContainer
-            isLatched -> MaterialTheme.colorScheme.primaryContainer
-            else -> MaterialTheme.colorScheme.surfaceContainerHigh
-        },
-        label = "modBg"
-    )
-    val contentColor = when {
-        isLocked -> MaterialTheme.colorScheme.secondary
-        isLatched -> MaterialTheme.colorScheme.primary
-        else -> MaterialTheme.colorScheme.onSurface
-    }
-    val borderColor = when {
-        isLocked -> MaterialTheme.colorScheme.secondary
-        isLatched -> MaterialTheme.colorScheme.primary
-        else -> MaterialTheme.colorScheme.outline
-    }
+    val active = isLatched || isLocked
+    val bgColor = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface
+    val textColor = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+    val borderColor = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
 
     Box(
         modifier = modifier
             .height(48.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(6.dp))
             .background(bgColor)
-            .border(1.2.dp, borderColor, RoundedCornerShape(10.dp))
+            .border(1.dp, borderColor, RoundedCornerShape(6.dp))
             .combinedClickable(
                 onClick = onTap,
                 onLongClick = onLongPress
@@ -378,15 +356,14 @@ private fun ModifierKeyPill(
                 Icon(
                     imageVector = Icons.Filled.Lock,
                     contentDescription = "已锁定",
-                    tint = contentColor,
-                    modifier = Modifier.size(13.dp)
+                    tint = textColor,
+                    modifier = Modifier.size(12.dp)
                 )
             }
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelLarge,
-                color = contentColor,
-                fontWeight = FontWeight.Bold
+                color = textColor
             )
         }
     }
@@ -397,40 +374,28 @@ private fun KeycapButton(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    isAccent: Boolean = false,
+    isModifierStyle: Boolean = false,
     icon: ImageVector? = null
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.93f else 1f,
-        animationSpec = spring(stiffness = 700f),
-        label = "keyScale"
-    )
     val bgColor = when {
         isPressed -> MaterialTheme.colorScheme.primaryContainer
-        isAccent -> MaterialTheme.colorScheme.surfaceContainerHighest
-        else -> MaterialTheme.colorScheme.surfaceContainer
-    }
-    val textColor = when {
-        isPressed -> MaterialTheme.colorScheme.primary
-        isAccent -> MaterialTheme.colorScheme.primary
-        else -> MaterialTheme.colorScheme.onSurface
+        isModifierStyle -> MaterialTheme.colorScheme.surfaceContainerHigh
+        else -> MaterialTheme.colorScheme.surface
     }
 
     Surface(
         onClick = onClick,
         interactionSource = interactionSource,
-        shape = RoundedCornerShape(9.dp),
+        shape = RoundedCornerShape(7.dp),
         color = bgColor,
-        tonalElevation = if (isPressed) 0.dp else 3.dp,
         modifier = modifier
-            .height(48.dp)
-            .scale(scale)
+            .height(50.dp)
             .border(
                 width = 1.dp,
-                color = if (isPressed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                shape = RoundedCornerShape(9.dp)
+                color = MaterialTheme.colorScheme.outline,
+                shape = RoundedCornerShape(7.dp)
             )
     ) {
         Box(
@@ -441,14 +406,14 @@ private fun KeycapButton(
                 Icon(
                     imageVector = icon,
                     contentDescription = label,
-                    tint = textColor,
+                    tint = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(18.dp)
                 )
             } else {
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelLarge,
-                    color = textColor,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Clip
                 )
@@ -499,114 +464,63 @@ private fun QwertyKeyboardDeck(
         "M" to HidKeyCodes.KEY_M, "," to HidKeyCodes.KEY_COMMA, "." to HidKeyCodes.KEY_DOT
     )
 
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             quickTopRow.forEach { spec ->
                 KeycapButton(
                     label = spec.label,
-                    isAccent = spec.isAccent,
+                    isModifierStyle = spec.isModifierStyle,
                     onClick = { onTapKey(spec.usageId, spec.label) },
                     modifier = Modifier.weight(spec.weight)
                 )
             }
         }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             numRow.forEach { (lbl, code) ->
-                KeycapButton(
-                    label = lbl,
-                    onClick = { onTapKey(code, lbl) },
-                    modifier = Modifier.weight(1f)
-                )
+                KeycapButton(label = lbl, onClick = { onTapKey(code, lbl) }, modifier = Modifier.weight(1f))
             }
         }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             row1.forEach { (lbl, code) ->
-                KeycapButton(
-                    label = lbl,
-                    onClick = { onTapKey(code, lbl) },
-                    modifier = Modifier.weight(1f)
-                )
+                KeycapButton(label = lbl, onClick = { onTapKey(code, lbl) }, modifier = Modifier.weight(1f))
             }
         }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             row2.forEach { (lbl, code) ->
-                KeycapButton(
-                    label = lbl,
-                    onClick = { onTapKey(code, lbl) },
-                    modifier = Modifier.weight(1f)
-                )
+                KeycapButton(label = lbl, onClick = { onTapKey(code, lbl) }, modifier = Modifier.weight(1f))
             }
         }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             row3.forEach { (lbl, code) ->
-                KeycapButton(
-                    label = lbl,
-                    onClick = { onTapKey(code, lbl) },
-                    modifier = Modifier.weight(1f)
-                )
+                KeycapButton(label = lbl, onClick = { onTapKey(code, lbl) }, modifier = Modifier.weight(1f))
             }
             KeycapButton(
                 label = "Backspace",
-                isAccent = true,
+                isModifierStyle = true,
                 icon = Icons.AutoMirrored.Filled.Backspace,
                 onClick = { onTapKey(HidKeyCodes.KEY_BACKSPACE, "Backspace") },
                 modifier = Modifier.weight(1.4f)
             )
         }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             KeycapButton(
                 label = "Caps",
-                isAccent = true,
+                isModifierStyle = true,
                 onClick = { onTapKey(HidKeyCodes.KEY_CAPS_LOCK, "CapsLock") },
                 modifier = Modifier.weight(1.3f)
             )
-            KeycapButton(
-                label = "'",
-                onClick = { onTapKey(HidKeyCodes.KEY_APOSTROPHE, "'") },
-                modifier = Modifier.weight(0.9f)
-            )
-            KeycapButton(
-                label = "/",
-                onClick = { onTapKey(HidKeyCodes.KEY_SLASH, "/") },
-                modifier = Modifier.weight(0.9f)
-            )
-            KeycapButton(
-                label = "Space",
-                onClick = { onTapKey(HidKeyCodes.KEY_SPACE, "Space") },
-                modifier = Modifier.weight(3.6f)
-            )
+            KeycapButton("'", onClick = { onTapKey(HidKeyCodes.KEY_APOSTROPHE, "'") }, modifier = Modifier.weight(0.9f))
+            KeycapButton("/", onClick = { onTapKey(HidKeyCodes.KEY_SLASH, "/") }, modifier = Modifier.weight(0.9f))
+            KeycapButton("Space", onClick = { onTapKey(HidKeyCodes.KEY_SPACE, "Space") }, modifier = Modifier.weight(3.6f))
             KeycapButton(
                 label = "Del",
-                isAccent = true,
+                isModifierStyle = true,
                 onClick = { onTapKey(HidKeyCodes.KEY_DELETE, "Delete") },
                 modifier = Modifier.weight(1.2f)
             )
             KeycapButton(
                 label = "Enter",
-                isAccent = true,
+                isModifierStyle = true,
                 icon = Icons.AutoMirrored.Filled.KeyboardReturn,
                 onClick = { onTapKey(HidKeyCodes.KEY_ENTER, "Enter") },
                 modifier = Modifier.weight(1.7f)
@@ -620,58 +534,47 @@ private fun FunctionNavigationDeck(
     onTapKey: (Int, String) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        // F1 - F6
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             for (i in 1..6) {
                 val code = HidKeyCodes.KEY_F1 + i - 1
                 KeycapButton("F$i", onClick = { onTapKey(code, "F$i") }, modifier = Modifier.weight(1f))
             }
         }
-        // F7 - F12
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             for (i in 7..12) {
                 val code = HidKeyCodes.KEY_F1 + i - 1
                 KeycapButton("F$i", onClick = { onTapKey(code, "F$i") }, modifier = Modifier.weight(1f))
             }
         }
-        // System & Nav Row 1
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            KeycapButton("PrtSc", onClick = { onTapKey(HidKeyCodes.KEY_PRINT_SCREEN, "PrtSc") }, modifier = Modifier.weight(1f), isAccent = true)
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            KeycapButton("PrtSc", onClick = { onTapKey(HidKeyCodes.KEY_PRINT_SCREEN, "PrtSc") }, modifier = Modifier.weight(1f), isModifierStyle = true)
             KeycapButton("Ins", onClick = { onTapKey(HidKeyCodes.KEY_INSERT, "Insert") }, modifier = Modifier.weight(1f))
             KeycapButton("Home", onClick = { onTapKey(HidKeyCodes.KEY_HOME, "Home") }, modifier = Modifier.weight(1f))
             KeycapButton("PgUp", onClick = { onTapKey(HidKeyCodes.KEY_PAGE_UP, "PageUp") }, modifier = Modifier.weight(1f))
         }
-        // System & Nav Row 2
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            KeycapButton("Menu", onClick = { onTapKey(HidKeyCodes.KEY_MENU, "Menu") }, modifier = Modifier.weight(1f), isAccent = true)
-            KeycapButton("Del", onClick = { onTapKey(HidKeyCodes.KEY_DELETE, "Delete") }, modifier = Modifier.weight(1f), isAccent = true)
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            KeycapButton("Menu", onClick = { onTapKey(HidKeyCodes.KEY_MENU, "Menu") }, modifier = Modifier.weight(1f), isModifierStyle = true)
+            KeycapButton("Del", onClick = { onTapKey(HidKeyCodes.KEY_DELETE, "Delete") }, modifier = Modifier.weight(1f), isModifierStyle = true)
             KeycapButton("End", onClick = { onTapKey(HidKeyCodes.KEY_END, "End") }, modifier = Modifier.weight(1f))
             KeycapButton("PgDn", onClick = { onTapKey(HidKeyCodes.KEY_PAGE_DOWN, "PageDown") }, modifier = Modifier.weight(1f))
         }
 
         Spacer(Modifier.height(4.dp))
 
-        // Arrow Keys Cluster
         Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(0.75f),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
+            Row(modifier = Modifier.fillMaxWidth(0.75f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Spacer(Modifier.weight(1f))
-                KeycapButton("↑", onClick = { onTapKey(HidKeyCodes.KEY_UP, "Up ↑") }, modifier = Modifier.weight(1f), isAccent = true)
+                KeycapButton("↑", onClick = { onTapKey(HidKeyCodes.KEY_UP, "Up ↑") }, modifier = Modifier.weight(1f), isModifierStyle = true)
                 Spacer(Modifier.weight(1f))
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(0.75f),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                KeycapButton("←", onClick = { onTapKey(HidKeyCodes.KEY_LEFT, "Left ←") }, modifier = Modifier.weight(1f), isAccent = true)
-                KeycapButton("↓", onClick = { onTapKey(HidKeyCodes.KEY_DOWN, "Down ↓") }, modifier = Modifier.weight(1f), isAccent = true)
-                KeycapButton("→", onClick = { onTapKey(HidKeyCodes.KEY_RIGHT, "Right →") }, modifier = Modifier.weight(1f), isAccent = true)
+            Row(modifier = Modifier.fillMaxWidth(0.75f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                KeycapButton("←", onClick = { onTapKey(HidKeyCodes.KEY_LEFT, "Left ←") }, modifier = Modifier.weight(1f), isModifierStyle = true)
+                KeycapButton("↓", onClick = { onTapKey(HidKeyCodes.KEY_DOWN, "Down ↓") }, modifier = Modifier.weight(1f), isModifierStyle = true)
+                KeycapButton("→", onClick = { onTapKey(HidKeyCodes.KEY_RIGHT, "Right →") }, modifier = Modifier.weight(1f), isModifierStyle = true)
             }
         }
     }
@@ -713,16 +616,13 @@ private fun NumpadDeck(
         )
     )
 
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         rows.forEach { row ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.forEach { spec ->
                     KeycapButton(
                         label = spec.label,
-                        isAccent = spec.isAccent,
+                        isModifierStyle = spec.isModifierStyle,
                         onClick = { onTapKey(spec.usageId, spec.label) },
                         modifier = Modifier.weight(spec.weight)
                     )
