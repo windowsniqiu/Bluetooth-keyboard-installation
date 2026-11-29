@@ -48,6 +48,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -58,6 +59,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -69,6 +71,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.data.MacroScriptEntity
 import com.example.data.MacroScriptWithSteps
@@ -204,11 +207,6 @@ fun ScriptsScreen(
                             modifier = Modifier.size(40.dp)
                         )
                         Text("暂无自动按键脚本", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            text = "点击右下角 + 录入按键步骤，一键按顺序自动执行",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     }
                 }
             } else {
@@ -519,14 +517,7 @@ fun ScriptEditorSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("按键录制", style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        text = "点击按键即按顺序添加到下方队列",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                Text("按键录制", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                 OutlinedButton(
                     onClick = { isRecording = !isRecording },
                     modifier = Modifier.testTag("toggle_record_deck_button")
@@ -682,57 +673,59 @@ fun ScriptEditorSheet(
                         val keys = remember(recordKeyCategory) {
                             HidKeyCodes.ALL_KEYS.filter { it.category == recordKeyCategory }
                         }
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            verticalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            keys.forEach { spec ->
-                                Surface(
-                                    onClick = {
-                                        if (spec.isConsumer) {
-                                            steps.add(
-                                                MacroStepEntity(
-                                                    scriptId = initial.script.id,
-                                                    stepOrder = steps.size,
-                                                    stepType = MacroStepType.MEDIA.raw,
-                                                    label = spec.label,
-                                                    consumerCode = spec.usageId,
-                                                    delayAfterMs = defaultDelayMs,
-                                                    holdMs = 35
+                        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                keys.forEach { spec ->
+                                    Surface(
+                                        onClick = {
+                                            if (spec.isConsumer) {
+                                                steps.add(
+                                                    MacroStepEntity(
+                                                        scriptId = initial.script.id,
+                                                        stepOrder = steps.size,
+                                                        stepType = MacroStepType.MEDIA.raw,
+                                                        label = spec.label,
+                                                        consumerCode = spec.usageId,
+                                                        delayAfterMs = defaultDelayMs,
+                                                        holdMs = 35
+                                                    )
                                                 )
-                                            )
-                                        } else {
-                                            val lbl = HidKeyCodes.formatShortcutLabel(recordMods, spec.usageId)
-                                            steps.add(
-                                                MacroStepEntity(
-                                                    scriptId = initial.script.id,
-                                                    stepOrder = steps.size,
-                                                    stepType = MacroStepType.KEY_COMBO.raw,
-                                                    label = lbl,
-                                                    modifierMask = recordMods,
-                                                    hidKeyCode = spec.usageId,
-                                                    delayAfterMs = defaultDelayMs,
-                                                    holdMs = 32
+                                            } else {
+                                                val lbl = HidKeyCodes.formatShortcutLabel(recordMods, spec.usageId)
+                                                steps.add(
+                                                    MacroStepEntity(
+                                                        scriptId = initial.script.id,
+                                                        stepOrder = steps.size,
+                                                        stepType = MacroStepType.KEY_COMBO.raw,
+                                                        label = lbl,
+                                                        modifierMask = recordMods,
+                                                        hidKeyCode = spec.usageId,
+                                                        delayAfterMs = defaultDelayMs,
+                                                        holdMs = 32
+                                                    )
                                                 )
-                                            )
-                                            recordMods = 0
-                                        }
-                                    },
-                                    color = MaterialTheme.colorScheme.surface,
-                                    shape = RoundedCornerShape(6.dp),
-                                    modifier = Modifier
-                                        .heightIn(min = 38.dp)
-                                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(6.dp))
-                                ) {
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                                recordMods = 0
+                                            }
+                                        },
+                                        color = MaterialTheme.colorScheme.surface,
+                                        shape = RoundedCornerShape(6.dp),
+                                        modifier = Modifier
+                                            .heightIn(min = 38.dp)
+                                            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(6.dp))
                                     ) {
-                                        Text(
-                                            text = spec.shortLabel,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                        ) {
+                                            Text(
+                                                text = spec.shortLabel,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -761,7 +754,7 @@ fun ScriptEditorSheet(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "暂无步骤，请在上方按键面板点击按键或输入文本。",
+                        text = "暂无步骤",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(12.dp)

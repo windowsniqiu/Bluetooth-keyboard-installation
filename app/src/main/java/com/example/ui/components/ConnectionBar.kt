@@ -114,21 +114,13 @@ fun HidStatusTopBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "蓝牙键鼠",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1
-                    )
-                    Text(
-                        text = hidState.lastPacketPreview,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                Text(
+                    text = "蓝牙键鼠",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f)
+                )
 
                 Spacer(modifier = Modifier.width(8.dp))
 
@@ -235,18 +227,11 @@ fun BluetoothConnectionSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
                     Text(
-                        text = "蓝牙连接设置",
+                        text = "蓝牙连接",
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                    Text(
-                        text = "标准蓝牙键鼠 HID 协议，无需电脑端安装软件",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
                 IconButton(
                     onClick = onRefresh,
                     modifier = Modifier.testTag("refresh_bt_button")
@@ -265,7 +250,7 @@ fun BluetoothConnectionSheet(
                     modifier = Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.medium)
                 ) {
                     Text(
-                        text = "当前设备未检测到蓝牙硬件（如模拟器），按键、触控板、快捷键和脚本编排可在本地正常预览，连接电脑需在真机运行。",
+                        text = "未检测到蓝牙硬件（本地预览）",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(12.dp)
@@ -356,7 +341,7 @@ fun BluetoothConnectionSheet(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "暂无已配对电脑。请先点击“允许电脑发现”，再在电脑蓝牙设置中添加本机，完成后即可在此连接。",
+                        text = "暂无已配对电脑",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(12.dp)

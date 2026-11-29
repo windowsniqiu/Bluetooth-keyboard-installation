@@ -284,12 +284,7 @@ fun BlueDeckApp(viewModel: MainViewModel) {
                                 onButtonsStateChange = viewModel::sendMouseButtonsState,
                                 onScrollWheel = viewModel::sendScrollWheel,
                                 onClickButton = viewModel::clickMouseButton,
-                                onThreeFingerSwipe = viewModel::triggerThreeFingerSwipe,
-                                onUpdatePointerSensitivity = viewModel::updatePointerSensitivity,
-                                onUpdateScrollSensitivity = viewModel::updateScrollSensitivity,
-                                onSetNaturalScroll = viewModel::setNaturalScroll,
-                                onSetTapToClick = viewModel::setTapToClick,
-                                onSetHapticFeedback = viewModel::setHapticFeedback
+                                onThreeFingerSwipe = viewModel::triggerThreeFingerSwipe
                             )
                         }
                         composable(DeckDestination.SHORTCUTS.route) {

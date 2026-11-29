@@ -34,6 +34,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -43,6 +44,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -55,6 +57,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.data.ShortcutEntity
 import com.example.hid.HidKeyCodes
@@ -141,12 +144,7 @@ fun ShortcutsScreen(
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(40.dp)
                         )
-                        Text("暂无快捷键映射", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            text = "点击右下角 + 添加常用快捷键",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Text("暂无快捷键", style = MaterialTheme.typography.titleMedium)
                     }
                 }
             } else {
@@ -416,46 +414,48 @@ fun ShortcutEditorSheet(
                 HidKeyCodes.ALL_KEYS.filter { it.category == selectedKeyCat }
             }
 
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                keysInCategory.forEach { spec: HidKeySpec ->
-                    val selected = if (spec.isConsumer) {
-                        consumerCode == spec.usageId
-                    } else {
-                        consumerCode == 0 && hidKeyCode == spec.usageId
-                    }
-                    Surface(
-                        onClick = {
-                            if (spec.isConsumer) {
-                                consumerCode = spec.usageId
-                                hidKeyCode = 0
-                                modifierMask = 0
-                            } else {
-                                consumerCode = 0
-                                hidKeyCode = spec.usageId
-                            }
-                        },
-                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
-                        shape = RoundedCornerShape(6.dp),
-                        modifier = Modifier
-                            .heightIn(min = 40.dp)
-                            .border(
-                                1.dp,
-                                if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                                RoundedCornerShape(6.dp)
-                            )
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+            CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    keysInCategory.forEach { spec: HidKeySpec ->
+                        val selected = if (spec.isConsumer) {
+                            consumerCode == spec.usageId
+                        } else {
+                            consumerCode == 0 && hidKeyCode == spec.usageId
+                        }
+                        Surface(
+                            onClick = {
+                                if (spec.isConsumer) {
+                                    consumerCode = spec.usageId
+                                    hidKeyCode = 0
+                                    modifierMask = 0
+                                } else {
+                                    consumerCode = 0
+                                    hidKeyCode = spec.usageId
+                                }
+                            },
+                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(6.dp),
+                            modifier = Modifier
+                                .heightIn(min = 40.dp)
+                                .border(
+                                    1.dp,
+                                    if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                                    RoundedCornerShape(6.dp)
+                                )
                         ) {
-                            Text(
-                                text = spec.label,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-                            )
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                            ) {
+                                Text(
+                                    text = spec.label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                                )
+                            }
                         }
                     }
                 }

@@ -23,11 +23,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -37,7 +40,12 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -66,6 +74,8 @@ fun SettingsScreen(
     onOpenBluetoothSheet: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var showUsageGuideDialog by remember { mutableStateOf(false) }
+
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val isWide = maxWidth >= 640.dp
 
@@ -103,6 +113,9 @@ fun SettingsScreen(
                         onSetTapToClick = onSetTapToClick,
                         onSetHapticFeedback = onSetHapticFeedback
                     )
+                    UsageGuideButton(
+                        onClick = { showUsageGuideDialog = true }
+                    )
                 }
             }
         } else {
@@ -130,9 +143,94 @@ fun SettingsScreen(
                     hidState = hidState,
                     onOpenBluetoothSheet = onOpenBluetoothSheet
                 )
+                UsageGuideButton(
+                    onClick = { showUsageGuideDialog = true }
+                )
                 Spacer(Modifier.height(8.dp))
             }
         }
+    }
+
+    if (showUsageGuideDialog) {
+        UsageGuideDialog(onDismiss = { showUsageGuideDialog = false })
+    }
+}
+
+@Composable
+private fun UsageGuideButton(onClick: () -> Unit) {
+    FilledTonalButton(
+        onClick = onClick,
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 50.dp)
+            .testTag("settings_usage_guide_button")
+    ) {
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.HelpOutline,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(Modifier.width(8.dp))
+        Text("使用说明与操作提示")
+    }
+}
+
+@Composable
+private fun UsageGuideDialog(onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("使用说明与操作提示") },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 380.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                GuideBlock(
+                    title = "1. 蓝牙连接电脑",
+                    body = "开启手机蓝牙后，点击顶部蓝牙状态按钮（或下方“管理蓝牙配对与日志”），点击“允许电脑发现”，在电脑蓝牙设置中添加并配对本机即可使用。采用标准蓝牙 HID 键鼠协议，电脑端无需安装额外软件。"
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                GuideBlock(
+                    title = "2. 键盘与修饰键",
+                    body = "轻按 Ctrl / Shift / Alt / Win 仅对下一次按键生效（单次锁定），长按可持续锁定组合状态；顶部右侧重置按钮可一键释放所有按键。"
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                GuideBlock(
+                    title = "3. 触控板手势",
+                    body = "单指滑动移动指针；单指轻触为左键；双指轻触为右键；双指上下滑动滚轮；双击第二下按住可拖拽选中；三指上滑触发 Win+Tab，三指下滑触发 Win+D；右侧滑条支持垂直精准滚动。"
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                GuideBlock(
+                    title = "4. 快捷键与自动脚本",
+                    body = "“快捷键”支持自定义组合键一键触发；“脚本”支持按顺序录入按键、组合键、文本与延时，并可设置执行次数或无限循环。"
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("关闭")
+            }
+        }
+    )
+}
+
+@Composable
+private fun GuideBlock(title: String, body: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary
+        )
+        Text(
+            text = body,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 
@@ -160,7 +258,6 @@ private fun AppearanceSection(
                 color = MaterialTheme.colorScheme.onSurface
             )
 
-            // Theme Mode (System / Light / Dark)
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     text = "显示模式",
@@ -205,7 +302,6 @@ private fun AppearanceSection(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-            // Theme Accent Color Picker
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -347,21 +443,18 @@ private fun InputPreferencesSection(
 
             PlainSwitchRow(
                 title = "轻触点击",
-                subtitle = "单指轻触左键，双指轻触右键，双击按住拖拽",
                 checked = settings.tapToClick,
                 onCheckedChange = onSetTapToClick
             )
 
             PlainSwitchRow(
                 title = "自然滚动方向",
-                subtitle = "内容跟随手指方向滚动",
                 checked = settings.naturalScroll,
                 onCheckedChange = onSetNaturalScroll
             )
 
             PlainSwitchRow(
                 title = "按键震动反馈",
-                subtitle = "按键、快捷键和触控手势时提供轻微震动",
                 checked = settings.hapticFeedback,
                 onCheckedChange = onSetHapticFeedback
             )
@@ -375,12 +468,12 @@ private fun BluetoothSummarySection(
     onOpenBluetoothSheet: () -> Unit
 ) {
     val summary = when {
-        !hidState.hardwareAvailable -> "当前环境未检测到蓝牙适配器（本地预览模式）"
-        !hidState.hasPermissions -> "尚未授予蓝牙连接权限"
-        !hidState.bluetoothEnabled -> "手机蓝牙未开启"
+        !hidState.hardwareAvailable -> "无蓝牙适配器（本地模式）"
+        !hidState.hasPermissions -> "未授予蓝牙权限"
+        !hidState.bluetoothEnabled -> "蓝牙未开启"
         hidState.connectionStatus == HostConnectionStatus.CONNECTED ->
-            "已连接到：${hidState.connectedHostName ?: "电脑"}"
-        else -> "HID 服务已就绪，已配对主机 ${hidState.bondedDevices.size} 台"
+            "已连接：${hidState.connectedHostName ?: "电脑"}"
+        else -> "已配对主机 ${hidState.bondedDevices.size} 台"
     }
 
     Surface(
@@ -422,7 +515,6 @@ private fun BluetoothSummarySection(
 @Composable
 private fun PlainSwitchRow(
     title: String,
-    subtitle: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit
 ) {
@@ -431,14 +523,11 @@ private fun PlainSwitchRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(text = title, style = MaterialTheme.typography.titleSmall)
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.weight(1f).padding(end = 12.dp)
+        )
         Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
