@@ -1,10 +1,10 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
@@ -33,11 +34,14 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.VolumeDown
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
@@ -47,22 +51,35 @@ import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import com.example.hid.HidKeyCodes
+import com.example.ui.util.HapticController
 import com.example.ui.util.rememberHapticController
 import com.example.viewmodel.KeyboardLayoutMode
 import com.example.viewmodel.KeyboardUiState
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private data class KeyButtonSpec(
     val label: String,
@@ -77,7 +94,8 @@ fun KeyboardScreen(
     hapticEnabled: Boolean,
     onQuickTextChange: (String) -> Unit,
     onSendQuickText: () -> Unit,
-    onToggleModifier: (Int, Boolean) -> Unit,
+    onTapModifier: (Int, String) -> Unit,
+    onSetModifierLock: (Int, Boolean) -> Unit,
     onTapKey: (Int, String) -> Unit,
     onTapConsumerKey: (Int) -> Unit,
     onLayoutModeChange: (KeyboardLayoutMode) -> Unit,
@@ -88,10 +106,6 @@ fun KeyboardScreen(
 
     fun performHaptic() {
         haptics.tap()
-    }
-
-    fun performLongHaptic() {
-        haptics.longPress()
     }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
@@ -203,32 +217,40 @@ fun KeyboardScreen(
                                 label = "Ctrl",
                                 isLatched = (state.latchedModifiers and HidKeyCodes.MOD_CTRL) != 0,
                                 isLocked = (state.lockedModifiers and HidKeyCodes.MOD_CTRL) != 0,
-                                onTap = { performHaptic(); onToggleModifier(HidKeyCodes.MOD_CTRL, false) },
-                                onLongPress = { performLongHaptic(); onToggleModifier(HidKeyCodes.MOD_CTRL, true) },
+                                haptics = haptics,
+                                onStandaloneTap = { onTapModifier(HidKeyCodes.MOD_CTRL, "Ctrl") },
+                                onLock = { onSetModifierLock(HidKeyCodes.MOD_CTRL, true) },
+                                onLatch = { onSetModifierLock(HidKeyCodes.MOD_CTRL, false) },
                                 modifier = Modifier.fillMaxWidth().weight(1f).testTag("mod_ctrl")
                             )
                             ModifierKeyPill(
                                 label = "Shift",
                                 isLatched = (state.latchedModifiers and HidKeyCodes.MOD_SHIFT) != 0,
                                 isLocked = (state.lockedModifiers and HidKeyCodes.MOD_SHIFT) != 0,
-                                onTap = { performHaptic(); onToggleModifier(HidKeyCodes.MOD_SHIFT, false) },
-                                onLongPress = { performLongHaptic(); onToggleModifier(HidKeyCodes.MOD_SHIFT, true) },
+                                haptics = haptics,
+                                onStandaloneTap = { onTapModifier(HidKeyCodes.MOD_SHIFT, "Shift") },
+                                onLock = { onSetModifierLock(HidKeyCodes.MOD_SHIFT, true) },
+                                onLatch = { onSetModifierLock(HidKeyCodes.MOD_SHIFT, false) },
                                 modifier = Modifier.fillMaxWidth().weight(1f).testTag("mod_shift")
                             )
                             ModifierKeyPill(
                                 label = "Alt",
                                 isLatched = (state.latchedModifiers and HidKeyCodes.MOD_ALT) != 0,
                                 isLocked = (state.lockedModifiers and HidKeyCodes.MOD_ALT) != 0,
-                                onTap = { performHaptic(); onToggleModifier(HidKeyCodes.MOD_ALT, false) },
-                                onLongPress = { performLongHaptic(); onToggleModifier(HidKeyCodes.MOD_ALT, true) },
+                                haptics = haptics,
+                                onStandaloneTap = { onTapModifier(HidKeyCodes.MOD_ALT, "Alt") },
+                                onLock = { onSetModifierLock(HidKeyCodes.MOD_ALT, true) },
+                                onLatch = { onSetModifierLock(HidKeyCodes.MOD_ALT, false) },
                                 modifier = Modifier.fillMaxWidth().weight(1f).testTag("mod_alt")
                             )
                             ModifierKeyPill(
                                 label = "Win",
                                 isLatched = (state.latchedModifiers and HidKeyCodes.MOD_GUI) != 0,
                                 isLocked = (state.lockedModifiers and HidKeyCodes.MOD_GUI) != 0,
-                                onTap = { performHaptic(); onToggleModifier(HidKeyCodes.MOD_GUI, false) },
-                                onLongPress = { performLongHaptic(); onToggleModifier(HidKeyCodes.MOD_GUI, true) },
+                                haptics = haptics,
+                                onStandaloneTap = { onTapModifier(HidKeyCodes.MOD_GUI, "Win") },
+                                onLock = { onSetModifierLock(HidKeyCodes.MOD_GUI, true) },
+                                onLatch = { onSetModifierLock(HidKeyCodes.MOD_GUI, false) },
                                 modifier = Modifier.fillMaxWidth().weight(1f).testTag("mod_win")
                             )
                         }
@@ -295,32 +317,40 @@ fun KeyboardScreen(
                             label = "Ctrl",
                             isLatched = (state.latchedModifiers and HidKeyCodes.MOD_CTRL) != 0,
                             isLocked = (state.lockedModifiers and HidKeyCodes.MOD_CTRL) != 0,
-                            onTap = { performHaptic(); onToggleModifier(HidKeyCodes.MOD_CTRL, false) },
-                            onLongPress = { performLongHaptic(); onToggleModifier(HidKeyCodes.MOD_CTRL, true) },
+                            haptics = haptics,
+                            onStandaloneTap = { onTapModifier(HidKeyCodes.MOD_CTRL, "Ctrl") },
+                            onLock = { onSetModifierLock(HidKeyCodes.MOD_CTRL, true) },
+                            onLatch = { onSetModifierLock(HidKeyCodes.MOD_CTRL, false) },
                             modifier = Modifier.weight(1f).fillMaxHeight().testTag("mod_ctrl")
                         )
                         ModifierKeyPill(
                             label = "Shift",
                             isLatched = (state.latchedModifiers and HidKeyCodes.MOD_SHIFT) != 0,
                             isLocked = (state.lockedModifiers and HidKeyCodes.MOD_SHIFT) != 0,
-                            onTap = { performHaptic(); onToggleModifier(HidKeyCodes.MOD_SHIFT, false) },
-                            onLongPress = { performLongHaptic(); onToggleModifier(HidKeyCodes.MOD_SHIFT, true) },
+                            haptics = haptics,
+                            onStandaloneTap = { onTapModifier(HidKeyCodes.MOD_SHIFT, "Shift") },
+                            onLock = { onSetModifierLock(HidKeyCodes.MOD_SHIFT, true) },
+                            onLatch = { onSetModifierLock(HidKeyCodes.MOD_SHIFT, false) },
                             modifier = Modifier.weight(1f).fillMaxHeight().testTag("mod_shift")
                         )
                         ModifierKeyPill(
                             label = "Alt",
                             isLatched = (state.latchedModifiers and HidKeyCodes.MOD_ALT) != 0,
                             isLocked = (state.lockedModifiers and HidKeyCodes.MOD_ALT) != 0,
-                            onTap = { performHaptic(); onToggleModifier(HidKeyCodes.MOD_ALT, false) },
-                            onLongPress = { performLongHaptic(); onToggleModifier(HidKeyCodes.MOD_ALT, true) },
+                            haptics = haptics,
+                            onStandaloneTap = { onTapModifier(HidKeyCodes.MOD_ALT, "Alt") },
+                            onLock = { onSetModifierLock(HidKeyCodes.MOD_ALT, true) },
+                            onLatch = { onSetModifierLock(HidKeyCodes.MOD_ALT, false) },
                             modifier = Modifier.weight(1f).fillMaxHeight().testTag("mod_alt")
                         )
                         ModifierKeyPill(
                             label = "Win/⌘",
                             isLatched = (state.latchedModifiers and HidKeyCodes.MOD_GUI) != 0,
                             isLocked = (state.lockedModifiers and HidKeyCodes.MOD_GUI) != 0,
-                            onTap = { performHaptic(); onToggleModifier(HidKeyCodes.MOD_GUI, false) },
-                            onLongPress = { performLongHaptic(); onToggleModifier(HidKeyCodes.MOD_GUI, true) },
+                            haptics = haptics,
+                            onStandaloneTap = { onTapModifier(HidKeyCodes.MOD_GUI, "Win") },
+                            onLock = { onSetModifierLock(HidKeyCodes.MOD_GUI, true) },
+                            onLatch = { onSetModifierLock(HidKeyCodes.MOD_GUI, false) },
                             modifier = Modifier.weight(1f).fillMaxHeight().testTag("mod_win")
                         )
                     }
@@ -631,30 +661,143 @@ private fun MediaIconButton(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+private enum class ModifierDiscZone {
+    NONE,
+    LOCK_UP,
+    LATCH_DOWN
+}
+
 @Composable
 private fun ModifierKeyPill(
     label: String,
     isLatched: Boolean,
     isLocked: Boolean,
-    onTap: () -> Unit,
-    onLongPress: () -> Unit,
+    haptics: HapticController,
+    onStandaloneTap: () -> Unit,
+    onLock: () -> Unit,
+    onLatch: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val active = isLatched || isLocked
-    val bgColor = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface
-    val textColor = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-    val borderColor = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val thresholdPx = with(density) { 20.dp.toPx() }
+    val cancelSlopPx = with(density) { 18.dp.toPx() }
+
+    val latestHaptics by rememberUpdatedState(haptics)
+    val latestOnStandaloneTap by rememberUpdatedState(onStandaloneTap)
+    val latestOnLock by rememberUpdatedState(onLock)
+    val latestOnLatch by rememberUpdatedState(onLatch)
+
+    var isPressed by remember { mutableStateOf(false) }
+    var showDisc by remember { mutableStateOf(false) }
+    var discZone by remember { mutableStateOf(ModifierDiscZone.NONE) }
+
+    val bgColor = when {
+        isLocked -> MaterialTheme.colorScheme.primary
+        isLatched -> MaterialTheme.colorScheme.primaryContainer
+        isPressed -> MaterialTheme.colorScheme.surfaceContainerHigh
+        else -> MaterialTheme.colorScheme.surface
+    }
+    val textColor = when {
+        isLocked -> MaterialTheme.colorScheme.onPrimary
+        isLatched -> MaterialTheme.colorScheme.onPrimaryContainer
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    val borderColor = when {
+        isLocked || isLatched -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.outline
+    }
 
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(6.dp))
             .background(bgColor)
-            .border(1.dp, borderColor, RoundedCornerShape(6.dp))
-            .combinedClickable(
-                onClick = onTap,
-                onLongClick = onLongPress
-            ),
+            .border(
+                width = if (isLocked || isLatched) 1.5.dp else 1.dp,
+                color = borderColor,
+                shape = RoundedCornerShape(6.dp)
+            )
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    isPressed = true
+                    var discActive = false
+                    var currentY = down.position.y
+                    var anchorY = down.position.y
+                    var totalMoveBeforeDisc = 0f
+                    var cancelledBeforeDisc = false
+                    var selectedZone = ModifierDiscZone.NONE
+
+                    val longPressJob = scope.launch {
+                        delay(250L)
+                        if (!cancelledBeforeDisc) {
+                            discActive = true
+                            anchorY = currentY
+                            showDisc = true
+                            discZone = ModifierDiscZone.NONE
+                            latestHaptics.longPress()
+                        }
+                    }
+
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val activeChanges = event.changes.filter { it.pressed }
+                            if (activeChanges.isEmpty()) {
+                                break
+                            }
+                            val primary = activeChanges.first()
+                            val delta = primary.positionChange()
+                            currentY = primary.position.y
+
+                            if (!discActive) {
+                                totalMoveBeforeDisc += delta.getDistance()
+                                if (totalMoveBeforeDisc > cancelSlopPx) {
+                                    cancelledBeforeDisc = true
+                                    longPressJob.cancel()
+                                }
+                            } else {
+                                primary.consume()
+                                val dy = currentY - anchorY
+                                val nextZone = when {
+                                    dy < -thresholdPx -> ModifierDiscZone.LOCK_UP
+                                    dy > thresholdPx -> ModifierDiscZone.LATCH_DOWN
+                                    else -> ModifierDiscZone.NONE
+                                }
+                                if (nextZone != selectedZone) {
+                                    selectedZone = nextZone
+                                    discZone = nextZone
+                                    if (nextZone != ModifierDiscZone.NONE) {
+                                        latestHaptics.tap()
+                                    }
+                                }
+                            }
+                        }
+                    } finally {
+                        longPressJob.cancel()
+                        isPressed = false
+                        showDisc = false
+                        discZone = ModifierDiscZone.NONE
+                    }
+
+                    if (discActive) {
+                        when (selectedZone) {
+                            ModifierDiscZone.LOCK_UP -> {
+                                latestHaptics.tap()
+                                latestOnLock()
+                            }
+                            ModifierDiscZone.LATCH_DOWN -> {
+                                latestHaptics.tap()
+                                latestOnLatch()
+                            }
+                            ModifierDiscZone.NONE -> Unit
+                        }
+                    } else if (!cancelledBeforeDisc) {
+                        latestHaptics.tap()
+                        latestOnStandaloneTap()
+                    }
+                }
+            },
         contentAlignment = Alignment.Center
     ) {
         Row(
@@ -668,6 +811,14 @@ private fun ModifierKeyPill(
                     tint = textColor,
                     modifier = Modifier.size(11.dp)
                 )
+            } else if (isLatched) {
+                Text(
+                    text = "1×",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = textColor,
+                    maxLines = 1
+                )
             }
             Text(
                 text = label,
@@ -677,6 +828,125 @@ private fun ModifierKeyPill(
                 maxLines = 1,
                 softWrap = false
             )
+        }
+
+        if (showDisc) {
+            Popup(
+                alignment = Alignment.Center,
+                offset = IntOffset(0, 0),
+                properties = PopupProperties(
+                    focusable = false,
+                    clippingEnabled = true
+                )
+            ) {
+                ModifierActionDisc(
+                    keyLabel = label,
+                    isLocked = isLocked,
+                    isLatched = isLatched,
+                    activeZone = discZone
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModifierActionDisc(
+    keyLabel: String,
+    isLocked: Boolean,
+    isLatched: Boolean,
+    activeZone: ModifierDiscZone
+) {
+    val upSelected = activeZone == ModifierDiscZone.LOCK_UP
+    val downSelected = activeZone == ModifierDiscZone.LATCH_DOWN
+
+    Surface(
+        shape = CircleShape,
+        shadowElevation = 10.dp,
+        tonalElevation = 4.dp,
+        color = MaterialTheme.colorScheme.surface,
+        modifier = Modifier
+            .size(124.dp)
+            .border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape)
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .background(
+                        if (upSelected) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.KeyboardArrowUp,
+                        contentDescription = null,
+                        tint = if (upSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = if (isLocked) "取消锁定" else "锁定",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (upSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(22.dp)
+                    .background(MaterialTheme.colorScheme.surface),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = keyLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1
+                )
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .background(
+                        if (downSelected) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        text = if (isLatched) "取消单次" else "一次锁定",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (downSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                    )
+                    Icon(
+                        imageVector = Icons.Filled.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = if (downSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
         }
     }
 }

@@ -142,21 +142,47 @@ class MainViewModel(
         _keyboardState.update { it.copy(quickText = text) }
     }
 
-    fun toggleModifier(modBit: Int, longLock: Boolean = false) {
+    fun tapModifier(modBit: Int, displayLabel: String) {
+        val state = _keyboardState.value
+        val isActive = ((state.lockedModifiers or state.latchedModifiers) and modBit) != 0
+        if (isActive) {
+            _keyboardState.update {
+                it.copy(
+                    lockedModifiers = it.lockedModifiers and modBit.inv(),
+                    latchedModifiers = it.latchedModifiers and modBit.inv(),
+                    lastKeyLabel = "释放 $displayLabel"
+                )
+            }
+            return
+        }
+
+        val combinedMods = state.effectiveModifiers or modBit
+        val label = if (state.effectiveModifiers == 0) {
+            displayLabel
+        } else {
+            HidKeyCodes.formatShortcutLabel(combinedMods, 0)
+        }
+        _keyboardState.update {
+            it.copy(
+                latchedModifiers = 0,
+                lastKeyLabel = label
+            )
+        }
+        viewModelScope.launch {
+            hidController.tapKey(combinedMods, keyCode = 0, holdMs = 30L, labelHint = label)
+        }
+    }
+
+    fun setModifierLockMode(modBit: Int, permanentLock: Boolean) {
         _keyboardState.update { state ->
-            if (longLock) {
+            if (permanentLock) {
                 val nowLocked = state.lockedModifiers xor modBit
                 val nowLatched = state.latchedModifiers and modBit.inv()
                 state.copy(lockedModifiers = nowLocked, latchedModifiers = nowLatched)
             } else {
-                if ((state.lockedModifiers and modBit) != 0) {
-                    state.copy(
-                        lockedModifiers = state.lockedModifiers and modBit.inv(),
-                        latchedModifiers = state.latchedModifiers and modBit.inv()
-                    )
-                } else {
-                    state.copy(latchedModifiers = state.latchedModifiers xor modBit)
-                }
+                val nowLatched = state.latchedModifiers xor modBit
+                val nowLocked = state.lockedModifiers and modBit.inv()
+                state.copy(latchedModifiers = nowLatched, lockedModifiers = nowLocked)
             }
         }
     }

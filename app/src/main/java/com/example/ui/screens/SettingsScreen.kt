@@ -295,7 +295,7 @@ private fun UsageGuideDialog(onDismiss: () -> Unit) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 GuideBlock(
                     title = "2. 键盘与修饰键",
-                    body = "轻按 Ctrl / Shift / Alt / Win 仅对下一次按键生效（单次锁定），长按可持续锁定组合状态；顶部右侧重置按钮可一键释放所有按键。"
+                    body = "轻按 Ctrl / Shift / Alt / Win 可单独发送该按键（若已锁定则轻按释放）；长按约 0.25 秒会弹出控制圆盘，按住上滑可“锁定”（持续组合），下滑可“一次锁定”（仅对下一次按键生效）；顶部右侧重置按钮可一键释放所有按键。"
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 GuideBlock(
