@@ -31,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -47,6 +48,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.TouchpadSettings
 import com.example.hid.HidKeyCodes
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -61,6 +65,7 @@ fun TouchpadScreen(
     modifier: Modifier = Modifier
 ) {
     val haptics = LocalHapticFeedback.current
+    val gestureScope = rememberCoroutineScope()
     var activeTouchPoint by remember { mutableStateOf<Offset?>(null) }
     var isDragLocked by remember { mutableStateOf(false) }
 
@@ -69,6 +74,12 @@ fun TouchpadScreen(
     fun hapticTap() {
         if (latestSettings.hapticFeedback) {
             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+    }
+
+    fun hapticLongPress() {
+        if (latestSettings.hapticFeedback) {
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
         }
     }
 
@@ -162,6 +173,8 @@ fun TouchpadScreen(
                                 var accumScroll = 0f
                                 var threeFingerDeltaY = 0f
                                 var threeFingerTriggered = false
+                                var longPressTriggered = false
+                                var longPressJob: Job? = null
 
                                 activeTouchPoint = firstDown.position
 
@@ -169,71 +182,91 @@ fun TouchpadScreen(
                                     isDragLocked = true
                                     onButtonsStateChange(HidKeyCodes.MOUSE_LEFT)
                                     hapticTap()
-                                }
-
-                                var anyPressed = true
-                                while (anyPressed) {
-                                    val event = awaitPointerEvent()
-                                    val pressedChanges = event.changes.filter { it.pressed }
-                                    maxPointers = maxOf(maxPointers, event.changes.size)
-
-                                    if (pressedChanges.isEmpty()) {
-                                        anyPressed = false
-                                    } else {
-                                        val primary = pressedChanges.first()
-                                        activeTouchPoint = primary.position
-
-                                        when (pressedChanges.size) {
-                                            1 -> {
-                                                val delta = primary.positionChange()
-                                                totalMovement += delta.getDistance()
-                                                if (delta != Offset.Zero) {
-                                                    val sens = latestSettings.pointerSensitivity
-                                                    accumX += delta.x * sens
-                                                    accumY += delta.y * sens
-                                                    val sendX = accumX.roundToInt()
-                                                    val sendY = accumY.roundToInt()
-                                                    if (sendX != 0 || sendY != 0) {
-                                                        accumX -= sendX
-                                                        accumY -= sendY
-                                                        onMovePointer(
-                                                            sendX,
-                                                            sendY,
-                                                            if (isDragLocked) HidKeyCodes.MOUSE_LEFT else 0
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                            2 -> {
-                                                val avgDy = pressedChanges.map { it.positionChange().y }.average().toFloat()
-                                                val avgDx = pressedChanges.map { it.positionChange().x }.average().toFloat()
-                                                totalMovement += abs(avgDy) + abs(avgDx)
-                                                accumScroll += avgDy * latestSettings.scrollSensitivity * 0.14f
-                                                val wheelSteps = accumScroll.toInt()
-                                                if (wheelSteps != 0) {
-                                                    accumScroll -= wheelSteps
-                                                    onScrollWheel(-wheelSteps)
-                                                }
-                                            }
-                                            else -> {
-                                                val avgDy = pressedChanges.map { it.positionChange().y }.average().toFloat()
-                                                threeFingerDeltaY += avgDy
-                                                totalMovement += abs(avgDy)
-                                                if (!threeFingerTriggered && abs(threeFingerDeltaY) > 65f) {
-                                                    threeFingerTriggered = true
-                                                    val swipeUp = threeFingerDeltaY < 0f
-                                                    hapticTap()
-                                                    onThreeFingerSwipe(swipeUp)
-                                                }
-                                            }
+                                } else {
+                                    longPressJob = gestureScope.launch {
+                                        delay(450L)
+                                        if (maxPointers == 1 && totalMovement < 14f && !isDragLocked) {
+                                            longPressTriggered = true
+                                            hapticLongPress()
+                                            onClickButton(HidKeyCodes.MOUSE_RIGHT)
                                         }
-                                        pressedChanges.forEach { it.consume() }
                                     }
                                 }
 
-                                activeTouchPoint = null
+                                try {
+                                    var anyPressed = true
+                                    while (anyPressed) {
+                                        val event = awaitPointerEvent()
+                                        val pressedChanges = event.changes.filter { it.pressed }
+                                        maxPointers = maxOf(maxPointers, event.changes.size)
+                                        if (maxPointers > 1) {
+                                            longPressJob?.cancel()
+                                        }
 
-                                if (isDragLocked) {
+                                        if (pressedChanges.isEmpty()) {
+                                            anyPressed = false
+                                        } else {
+                                            val primary = pressedChanges.first()
+                                            activeTouchPoint = primary.position
+
+                                            when (pressedChanges.size) {
+                                                1 -> {
+                                                    val delta = primary.positionChange()
+                                                    totalMovement += delta.getDistance()
+                                                    if (totalMovement >= 14f) {
+                                                        longPressJob?.cancel()
+                                                    }
+                                                    if (!longPressTriggered && delta != Offset.Zero) {
+                                                        val sens = latestSettings.pointerSensitivity
+                                                        accumX += delta.x * sens
+                                                        accumY += delta.y * sens
+                                                        val sendX = accumX.roundToInt()
+                                                        val sendY = accumY.roundToInt()
+                                                        if (sendX != 0 || sendY != 0) {
+                                                            accumX -= sendX
+                                                            accumY -= sendY
+                                                            onMovePointer(
+                                                                sendX,
+                                                                sendY,
+                                                                if (isDragLocked) HidKeyCodes.MOUSE_LEFT else 0
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                                2 -> {
+                                                    val avgDy = pressedChanges.map { it.positionChange().y }.average().toFloat()
+                                                    val avgDx = pressedChanges.map { it.positionChange().x }.average().toFloat()
+                                                    totalMovement += abs(avgDy) + abs(avgDx)
+                                                    accumScroll += avgDy * latestSettings.scrollSensitivity * 0.14f
+                                                    val wheelSteps = accumScroll.toInt()
+                                                    if (wheelSteps != 0) {
+                                                        accumScroll -= wheelSteps
+                                                        onScrollWheel(-wheelSteps)
+                                                    }
+                                                }
+                                                else -> {
+                                                    val avgDy = pressedChanges.map { it.positionChange().y }.average().toFloat()
+                                                    threeFingerDeltaY += avgDy
+                                                    totalMovement += abs(avgDy)
+                                                    if (!threeFingerTriggered && abs(threeFingerDeltaY) > 65f) {
+                                                        threeFingerTriggered = true
+                                                        val swipeUp = threeFingerDeltaY < 0f
+                                                        hapticTap()
+                                                        onThreeFingerSwipe(swipeUp)
+                                                    }
+                                                }
+                                            }
+                                            pressedChanges.forEach { it.consume() }
+                                        }
+                                    }
+                                } finally {
+                                    longPressJob?.cancel()
+                                    activeTouchPoint = null
+                                }
+
+                                if (longPressTriggered) {
+                                    lastTapTime = 0L
+                                } else if (isDragLocked) {
                                     isDragLocked = false
                                     onButtonsStateChange(0)
                                 } else if (totalMovement < 14f) {

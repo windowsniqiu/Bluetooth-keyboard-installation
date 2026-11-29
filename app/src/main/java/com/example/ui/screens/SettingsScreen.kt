@@ -233,7 +233,7 @@ private fun UsageGuideDialog(onDismiss: () -> Unit) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 GuideBlock(
                     title = "3. 触控板手势",
-                    body = "单指滑动移动指针；单指轻触为左键；双指轻触为右键；双指上下滑动滚轮；双击第二下按住可拖拽选中；三指上滑触发 Win+Tab，三指下滑触发 Win+D；右侧滑条支持垂直精准滚动。"
+                    body = "单指滑动移动指针；单指轻触为左键；单指长按或双指轻触为右键；双指上下滑动滚轮；双击第二下按住可拖拽选中；三指上滑触发 Win+Tab，三指下滑触发 Win+D；右侧滑条支持垂直精准滚动。"
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 GuideBlock(
