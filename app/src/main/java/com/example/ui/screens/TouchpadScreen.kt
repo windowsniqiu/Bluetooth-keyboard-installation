@@ -39,15 +39,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.TouchpadSettings
 import com.example.hid.HidKeyCodes
+import com.example.ui.util.rememberHapticController
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -64,7 +63,7 @@ fun TouchpadScreen(
     onThreeFingerSwipe: (isUp: Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val haptics = LocalHapticFeedback.current
+    val haptics = rememberHapticController(settings.hapticFeedback)
     val gestureScope = rememberCoroutineScope()
     var activeTouchPoint by remember { mutableStateOf<Offset?>(null) }
     var isDragLocked by remember { mutableStateOf(false) }
@@ -72,15 +71,11 @@ fun TouchpadScreen(
     val latestSettings by rememberUpdatedState(settings)
 
     fun hapticTap() {
-        if (latestSettings.hapticFeedback) {
-            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        }
+        haptics.tap()
     }
 
     fun hapticLongPress() {
-        if (latestSettings.hapticFeedback) {
-            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-        }
+        haptics.longPress()
     }
 
     BoxWithConstraints(

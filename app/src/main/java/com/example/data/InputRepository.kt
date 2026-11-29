@@ -19,9 +19,6 @@ class InputRepository(
         if (shortcutDao.count() == 0) {
             shortcutDao.insertAll(defaultShortcuts())
         }
-        if (macroScriptDao.count() == 0) {
-            seedDefaultScripts()
-        }
         preferencesRepository.markSeeded()
     }
 
@@ -153,91 +150,4 @@ class InputRepository(
             sortOrder = 13
         )
     )
-
-    private suspend fun seedDefaultScripts() {
-        macroScriptDao.saveScriptWithSteps(
-            script = MacroScriptEntity(
-                name = "打开终端并查看 Git 状态",
-                description = "按预设步骤依次调出运行框、打开终端并输入 git status 回车",
-                repeatCount = 1,
-                defaultStepDelayMs = 200
-            ),
-            steps = listOf(
-                MacroStepEntity(
-                    scriptId = 0,
-                    stepOrder = 0,
-                    stepType = MacroStepType.KEY_COMBO.raw,
-                    label = "Win + R",
-                    modifierMask = HidKeyCodes.MOD_GUI,
-                    hidKeyCode = HidKeyCodes.KEY_R,
-                    delayAfterMs = 450,
-                    holdMs = 40
-                ),
-                MacroStepEntity(
-                    scriptId = 0,
-                    stepOrder = 1,
-                    stepType = MacroStepType.TEXT.raw,
-                    label = "输入 \"cmd\"",
-                    textContent = "cmd",
-                    delayAfterMs = 150,
-                    holdMs = 25
-                ),
-                MacroStepEntity(
-                    scriptId = 0,
-                    stepOrder = 2,
-                    stepType = MacroStepType.KEY_COMBO.raw,
-                    label = "Enter",
-                    hidKeyCode = HidKeyCodes.KEY_ENTER,
-                    delayAfterMs = 700,
-                    holdMs = 35
-                ),
-                MacroStepEntity(
-                    scriptId = 0,
-                    stepOrder = 3,
-                    stepType = MacroStepType.TEXT.raw,
-                    label = "输入 \"git status\"",
-                    textContent = "git status",
-                    delayAfterMs = 120,
-                    holdMs = 25
-                ),
-                MacroStepEntity(
-                    scriptId = 0,
-                    stepOrder = 4,
-                    stepType = MacroStepType.KEY_COMBO.raw,
-                    label = "Enter",
-                    hidKeyCode = HidKeyCodes.KEY_ENTER,
-                    delayAfterMs = 100,
-                    holdMs = 35
-                )
-            )
-        )
-
-        macroScriptDao.saveScriptWithSteps(
-            script = MacroScriptEntity(
-                name = "自动翻页与截屏连拍",
-                description = "每隔 800ms 依次按下右方向键，适合演示文档自动切换",
-                repeatCount = 3,
-                defaultStepDelayMs = 300
-            ),
-            steps = listOf(
-                MacroStepEntity(
-                    scriptId = 0,
-                    stepOrder = 0,
-                    stepType = MacroStepType.KEY_COMBO.raw,
-                    label = "Right →",
-                    hidKeyCode = HidKeyCodes.KEY_RIGHT,
-                    delayAfterMs = 800,
-                    holdMs = 35
-                ),
-                MacroStepEntity(
-                    scriptId = 0,
-                    stepOrder = 1,
-                    stepType = MacroStepType.DELAY.raw,
-                    label = "延时 300ms",
-                    delayAfterMs = 300,
-                    holdMs = 0
-                )
-            )
-        )
-    }
 }

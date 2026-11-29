@@ -52,8 +52,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -63,6 +61,7 @@ import com.example.data.ShortcutEntity
 import com.example.hid.HidKeyCodes
 import com.example.hid.HidKeySpec
 import com.example.hid.KeyCategory
+import com.example.ui.util.rememberHapticController
 
 @Composable
 fun ShortcutsScreen(
@@ -73,7 +72,7 @@ fun ShortcutsScreen(
     onDeleteShortcut: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val haptics = LocalHapticFeedback.current
+    val haptics = rememberHapticController(hapticEnabled)
     val categories = remember(shortcuts) {
         listOf("全部") + (listOf("常用编辑", "窗口标签", "编程效率", "媒体控制", "自定义") + shortcuts.map { it.category }).distinct()
     }
@@ -158,9 +157,7 @@ fun ShortcutsScreen(
                         ShortcutTileCard(
                             shortcut = item,
                             onTrigger = {
-                                if (hapticEnabled) {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                }
+                                haptics.tap()
                                 onTriggerShortcut(item)
                             },
                             onEdit = {

@@ -75,6 +75,7 @@ import com.example.hid.HostConnectionStatus
 import com.example.ui.theme.hslToColor
 import com.example.ui.theme.paletteFor
 import com.example.ui.theme.rgbToHsl
+import com.example.ui.util.rememberHapticController
 import kotlin.math.roundToInt
 
 @Composable
@@ -755,10 +756,14 @@ private fun InputPreferencesSection(
                 onCheckedChange = onSetNaturalScroll
             )
 
+            val testHaptics = rememberHapticController(true)
             PlainSwitchRow(
                 title = "按键震动反馈",
                 checked = settings.hapticFeedback,
-                onCheckedChange = onSetHapticFeedback
+                onCheckedChange = { enabled ->
+                    if (enabled) testHaptics.tap()
+                    onSetHapticFeedback(enabled)
+                }
             )
         }
     }

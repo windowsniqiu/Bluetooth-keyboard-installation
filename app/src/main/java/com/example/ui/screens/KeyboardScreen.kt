@@ -53,8 +53,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -62,6 +60,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.hid.HidKeyCodes
+import com.example.ui.util.rememberHapticController
 import com.example.viewmodel.KeyboardLayoutMode
 import com.example.viewmodel.KeyboardUiState
 
@@ -84,12 +83,14 @@ fun KeyboardScreen(
     onLayoutModeChange: (KeyboardLayoutMode) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val haptics = LocalHapticFeedback.current
+    val haptics = rememberHapticController(hapticEnabled)
 
     fun performHaptic() {
-        if (hapticEnabled) {
-            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        }
+        haptics.tap()
+    }
+
+    fun performLongHaptic() {
+        haptics.longPress()
     }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
@@ -146,7 +147,10 @@ fun KeyboardScreen(
                             selectedMode = state.layoutMode,
                             height = topBarH,
                             compactLabels = availableW < 680.dp,
-                            onSelect = onLayoutModeChange,
+                            onSelect = { mode ->
+                                performHaptic()
+                                onLayoutModeChange(mode)
+                            },
                             modifier = Modifier.weight(0.95f)
                         )
                         if (showInlineMedia) {
@@ -199,7 +203,7 @@ fun KeyboardScreen(
                                 isLatched = (state.latchedModifiers and HidKeyCodes.MOD_CTRL) != 0,
                                 isLocked = (state.lockedModifiers and HidKeyCodes.MOD_CTRL) != 0,
                                 onTap = { performHaptic(); onToggleModifier(HidKeyCodes.MOD_CTRL, false) },
-                                onLongPress = { performHaptic(); onToggleModifier(HidKeyCodes.MOD_CTRL, true) },
+                                onLongPress = { performLongHaptic(); onToggleModifier(HidKeyCodes.MOD_CTRL, true) },
                                 modifier = Modifier.fillMaxWidth().weight(1f).testTag("mod_ctrl")
                             )
                             ModifierKeyPill(
@@ -207,7 +211,7 @@ fun KeyboardScreen(
                                 isLatched = (state.latchedModifiers and HidKeyCodes.MOD_SHIFT) != 0,
                                 isLocked = (state.lockedModifiers and HidKeyCodes.MOD_SHIFT) != 0,
                                 onTap = { performHaptic(); onToggleModifier(HidKeyCodes.MOD_SHIFT, false) },
-                                onLongPress = { performHaptic(); onToggleModifier(HidKeyCodes.MOD_SHIFT, true) },
+                                onLongPress = { performLongHaptic(); onToggleModifier(HidKeyCodes.MOD_SHIFT, true) },
                                 modifier = Modifier.fillMaxWidth().weight(1f).testTag("mod_shift")
                             )
                             ModifierKeyPill(
@@ -215,7 +219,7 @@ fun KeyboardScreen(
                                 isLatched = (state.latchedModifiers and HidKeyCodes.MOD_ALT) != 0,
                                 isLocked = (state.lockedModifiers and HidKeyCodes.MOD_ALT) != 0,
                                 onTap = { performHaptic(); onToggleModifier(HidKeyCodes.MOD_ALT, false) },
-                                onLongPress = { performHaptic(); onToggleModifier(HidKeyCodes.MOD_ALT, true) },
+                                onLongPress = { performLongHaptic(); onToggleModifier(HidKeyCodes.MOD_ALT, true) },
                                 modifier = Modifier.fillMaxWidth().weight(1f).testTag("mod_alt")
                             )
                             ModifierKeyPill(
@@ -223,7 +227,7 @@ fun KeyboardScreen(
                                 isLatched = (state.latchedModifiers and HidKeyCodes.MOD_GUI) != 0,
                                 isLocked = (state.lockedModifiers and HidKeyCodes.MOD_GUI) != 0,
                                 onTap = { performHaptic(); onToggleModifier(HidKeyCodes.MOD_GUI, false) },
-                                onLongPress = { performHaptic(); onToggleModifier(HidKeyCodes.MOD_GUI, true) },
+                                onLongPress = { performLongHaptic(); onToggleModifier(HidKeyCodes.MOD_GUI, true) },
                                 modifier = Modifier.fillMaxWidth().weight(1f).testTag("mod_win")
                             )
                         }
@@ -290,7 +294,7 @@ fun KeyboardScreen(
                             isLatched = (state.latchedModifiers and HidKeyCodes.MOD_CTRL) != 0,
                             isLocked = (state.lockedModifiers and HidKeyCodes.MOD_CTRL) != 0,
                             onTap = { performHaptic(); onToggleModifier(HidKeyCodes.MOD_CTRL, false) },
-                            onLongPress = { performHaptic(); onToggleModifier(HidKeyCodes.MOD_CTRL, true) },
+                            onLongPress = { performLongHaptic(); onToggleModifier(HidKeyCodes.MOD_CTRL, true) },
                             modifier = Modifier.weight(1f).fillMaxHeight().testTag("mod_ctrl")
                         )
                         ModifierKeyPill(
@@ -298,7 +302,7 @@ fun KeyboardScreen(
                             isLatched = (state.latchedModifiers and HidKeyCodes.MOD_SHIFT) != 0,
                             isLocked = (state.lockedModifiers and HidKeyCodes.MOD_SHIFT) != 0,
                             onTap = { performHaptic(); onToggleModifier(HidKeyCodes.MOD_SHIFT, false) },
-                            onLongPress = { performHaptic(); onToggleModifier(HidKeyCodes.MOD_SHIFT, true) },
+                            onLongPress = { performLongHaptic(); onToggleModifier(HidKeyCodes.MOD_SHIFT, true) },
                             modifier = Modifier.weight(1f).fillMaxHeight().testTag("mod_shift")
                         )
                         ModifierKeyPill(
@@ -306,7 +310,7 @@ fun KeyboardScreen(
                             isLatched = (state.latchedModifiers and HidKeyCodes.MOD_ALT) != 0,
                             isLocked = (state.lockedModifiers and HidKeyCodes.MOD_ALT) != 0,
                             onTap = { performHaptic(); onToggleModifier(HidKeyCodes.MOD_ALT, false) },
-                            onLongPress = { performHaptic(); onToggleModifier(HidKeyCodes.MOD_ALT, true) },
+                            onLongPress = { performLongHaptic(); onToggleModifier(HidKeyCodes.MOD_ALT, true) },
                             modifier = Modifier.weight(1f).fillMaxHeight().testTag("mod_alt")
                         )
                         ModifierKeyPill(
@@ -314,7 +318,7 @@ fun KeyboardScreen(
                             isLatched = (state.latchedModifiers and HidKeyCodes.MOD_GUI) != 0,
                             isLocked = (state.lockedModifiers and HidKeyCodes.MOD_GUI) != 0,
                             onTap = { performHaptic(); onToggleModifier(HidKeyCodes.MOD_GUI, false) },
-                            onLongPress = { performHaptic(); onToggleModifier(HidKeyCodes.MOD_GUI, true) },
+                            onLongPress = { performLongHaptic(); onToggleModifier(HidKeyCodes.MOD_GUI, true) },
                             modifier = Modifier.weight(1f).fillMaxHeight().testTag("mod_win")
                         )
                     }
@@ -323,7 +327,10 @@ fun KeyboardScreen(
                         selectedMode = state.layoutMode,
                         height = layoutBarH,
                         compactLabels = false,
-                        onSelect = onLayoutModeChange,
+                        onSelect = { mode ->
+                            performHaptic()
+                            onLayoutModeChange(mode)
+                        },
                         modifier = Modifier.fillMaxWidth()
                     )
 

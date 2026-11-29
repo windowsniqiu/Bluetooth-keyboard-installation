@@ -17,6 +17,7 @@
         android:name="android.permission.BLUETOOTH_SCAN"
         android:usesPermissionFlags="neverForLocation"
         tools:targetApi="s" />
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <!-- Mark Bluetooth optional so non-BT devices/emulators can still install and configure shortcuts/scripts -->
     <uses-feature
