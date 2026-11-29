@@ -126,7 +126,8 @@ class MainActivity : ComponentActivity() {
 
             BlueDeckTheme(
                 themeMode = touchpadSettings.themeMode,
-                themeColor = touchpadSettings.themeColor
+                themeColor = touchpadSettings.themeColor,
+                customThemeColorArgb = touchpadSettings.customThemeColorArgb
             ) {
                 BlueDeckApp(viewModel = viewModel)
             }
@@ -313,6 +314,7 @@ fun BlueDeckApp(viewModel: MainViewModel) {
                                 hidState = hidState,
                                 onSetThemeMode = viewModel::setThemeMode,
                                 onSetThemeColor = viewModel::setThemeColor,
+                                onSetCustomThemeColor = viewModel::setCustomThemeColor,
                                 onUpdatePointerSensitivity = viewModel::updatePointerSensitivity,
                                 onUpdateScrollSensitivity = viewModel::updateScrollSensitivity,
                                 onSetNaturalScroll = viewModel::setNaturalScroll,

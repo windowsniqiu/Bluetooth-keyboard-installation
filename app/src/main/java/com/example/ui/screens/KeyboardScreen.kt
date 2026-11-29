@@ -14,15 +14,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
@@ -36,12 +37,9 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
@@ -52,6 +50,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -93,274 +92,408 @@ fun KeyboardScreen(
     }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val isLandscape = maxWidth > maxHeight && maxHeight < 520.dp
-        val keyHeight = if (isLandscape) 38.dp else 44.dp
-        val modHeight = if (isLandscape) 38.dp else 44.dp
+        val availableW = maxWidth
+        val availableH = maxHeight
+        val isLandscape = availableW > availableH && availableH < 520.dp
+        val isCompactH = availableH < 540.dp
 
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 8.dp, vertical = if (isLandscape) 6.dp else 10.dp),
-            verticalArrangement = Arrangement.spacedBy(if (isLandscape) 6.dp else 10.dp)
-        ) {
+        val outerPadH = if (availableW < 360.dp) 6.dp else 8.dp
+        val outerPadV = if (isCompactH) 4.dp else 8.dp
+        val sectionGap = if (isCompactH) 5.dp else 8.dp
+        val hGap = if (availableW < 350.dp) 3.dp else 4.dp
+        val rowCount = if (state.layoutMode == KeyboardLayoutMode.NUMPAD) 5 else 6
+        val vGap = if (isCompactH) 4.dp else 6.dp
+        val deckPadV = if (isCompactH) 5.dp else 7.dp
+
+        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
             if (isLandscape) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                val topBarH = 38.dp
+                val nonDeckH = outerPadV * 2 + sectionGap + topBarH
+                val remainingDeckH = (availableH - nonDeckH).coerceAtLeast(0.dp)
+                val rawKeyH = (remainingDeckH - deckPadV * 2 - vGap * (rowCount - 1)) / rowCount
+                val needsScroll = rawKeyH < 26.dp
+                val keyHeight = rawKeyH.coerceIn(26.dp, 46.dp)
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(if (needsScroll) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                        .padding(horizontal = outerPadH, vertical = outerPadV),
+                    verticalArrangement = Arrangement.spacedBy(sectionGap)
                 ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(topBarH),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CompactQuickTextBar(
+                            text = state.quickText,
+                            isSending = state.isSendingText,
+                            barHeight = topBarH,
+                            onTextChange = onQuickTextChange,
+                            onSend = {
+                                performHaptic()
+                                onSendQuickText()
+                            },
+                            modifier = Modifier.weight(1.1f)
+                        )
+                        CompactLayoutSegmentedBar(
+                            selectedMode = state.layoutMode,
+                            height = topBarH,
+                            onSelect = onLayoutModeChange,
+                            modifier = Modifier.weight(0.95f)
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(if (needsScroll) Modifier else Modifier.weight(1f)),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        // Left vertical modifier column in landscape so 6-row deck fits without vertical scroll
+                        Column(
+                            modifier = Modifier
+                                .width(68.dp)
+                                .then(if (needsScroll) Modifier.height((keyHeight * rowCount) + vGap * (rowCount - 1) + deckPadV * 2) else Modifier.fillMaxHeight()),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            ModifierKeyPill(
+                                label = "Ctrl",
+                                isLatched = (state.latchedModifiers and HidKeyCodes.MOD_CTRL) != 0,
+                                isLocked = (state.lockedModifiers and HidKeyCodes.MOD_CTRL) != 0,
+                                onTap = { performHaptic(); onToggleModifier(HidKeyCodes.MOD_CTRL, false) },
+                                onLongPress = { performHaptic(); onToggleModifier(HidKeyCodes.MOD_CTRL, true) },
+                                modifier = Modifier.fillMaxWidth().weight(1f).testTag("mod_ctrl")
+                            )
+                            ModifierKeyPill(
+                                label = "Shift",
+                                isLatched = (state.latchedModifiers and HidKeyCodes.MOD_SHIFT) != 0,
+                                isLocked = (state.lockedModifiers and HidKeyCodes.MOD_SHIFT) != 0,
+                                onTap = { performHaptic(); onToggleModifier(HidKeyCodes.MOD_SHIFT, false) },
+                                onLongPress = { performHaptic(); onToggleModifier(HidKeyCodes.MOD_SHIFT, true) },
+                                modifier = Modifier.fillMaxWidth().weight(1f).testTag("mod_shift")
+                            )
+                            ModifierKeyPill(
+                                label = "Alt",
+                                isLatched = (state.latchedModifiers and HidKeyCodes.MOD_ALT) != 0,
+                                isLocked = (state.lockedModifiers and HidKeyCodes.MOD_ALT) != 0,
+                                onTap = { performHaptic(); onToggleModifier(HidKeyCodes.MOD_ALT, false) },
+                                onLongPress = { performHaptic(); onToggleModifier(HidKeyCodes.MOD_ALT, true) },
+                                modifier = Modifier.fillMaxWidth().weight(1f).testTag("mod_alt")
+                            )
+                            ModifierKeyPill(
+                                label = "Win",
+                                isLatched = (state.latchedModifiers and HidKeyCodes.MOD_GUI) != 0,
+                                isLocked = (state.lockedModifiers and HidKeyCodes.MOD_GUI) != 0,
+                                onTap = { performHaptic(); onToggleModifier(HidKeyCodes.MOD_GUI, false) },
+                                onLongPress = { performHaptic(); onToggleModifier(HidKeyCodes.MOD_GUI, true) },
+                                modifier = Modifier.fillMaxWidth().weight(1f).testTag("mod_win")
+                            )
+                        }
+
+                        KeyboardDeckContainer(
+                            layoutMode = state.layoutMode,
+                            keyHeight = keyHeight,
+                            hGap = hGap,
+                            vGap = vGap,
+                            deckPadV = deckPadV,
+                            onTapKey = { usage, lbl ->
+                                performHaptic()
+                                onTapKey(usage, lbl)
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .then(if (needsScroll) Modifier else Modifier.fillMaxHeight())
+                        )
+                    }
+                }
+            } else {
+                // Portrait / Tall Window: Compute exact key height so entire keyboard fits on screen
+                val quickTextH = if (isCompactH) 38.dp else 44.dp
+                val modH = if (isCompactH) 34.dp else 40.dp
+                val layoutBarH = if (isCompactH) 32.dp else 36.dp
+                val mediaBarH = if (isCompactH) 34.dp else 40.dp
+                val controlsTotal = outerPadV * 2 + sectionGap * 4 + quickTextH + modH + layoutBarH + mediaBarH
+                val remainingDeckH = (availableH - controlsTotal).coerceAtLeast(0.dp)
+                val rawKeyH = (remainingDeckH - deckPadV * 2 - vGap * (rowCount - 1)) / rowCount
+                val needsScroll = rawKeyH < 28.dp
+                val keyHeight = rawKeyH.coerceIn(28.dp, 50.dp)
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(if (needsScroll) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                        .padding(horizontal = outerPadH, vertical = outerPadV),
+                    verticalArrangement = Arrangement.spacedBy(sectionGap)
+                ) {
+                    CompactQuickTextBar(
+                        text = state.quickText,
+                        isSending = state.isSendingText,
+                        barHeight = quickTextH,
+                        onTextChange = onQuickTextChange,
+                        onSend = {
+                            performHaptic()
+                            onSendQuickText()
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(modH),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        ModifierKeyPill(
+                            label = "Ctrl",
+                            isLatched = (state.latchedModifiers and HidKeyCodes.MOD_CTRL) != 0,
+                            isLocked = (state.lockedModifiers and HidKeyCodes.MOD_CTRL) != 0,
+                            onTap = { performHaptic(); onToggleModifier(HidKeyCodes.MOD_CTRL, false) },
+                            onLongPress = { performHaptic(); onToggleModifier(HidKeyCodes.MOD_CTRL, true) },
+                            modifier = Modifier.weight(1f).fillMaxHeight().testTag("mod_ctrl")
+                        )
+                        ModifierKeyPill(
+                            label = "Shift",
+                            isLatched = (state.latchedModifiers and HidKeyCodes.MOD_SHIFT) != 0,
+                            isLocked = (state.lockedModifiers and HidKeyCodes.MOD_SHIFT) != 0,
+                            onTap = { performHaptic(); onToggleModifier(HidKeyCodes.MOD_SHIFT, false) },
+                            onLongPress = { performHaptic(); onToggleModifier(HidKeyCodes.MOD_SHIFT, true) },
+                            modifier = Modifier.weight(1f).fillMaxHeight().testTag("mod_shift")
+                        )
+                        ModifierKeyPill(
+                            label = "Alt",
+                            isLatched = (state.latchedModifiers and HidKeyCodes.MOD_ALT) != 0,
+                            isLocked = (state.lockedModifiers and HidKeyCodes.MOD_ALT) != 0,
+                            onTap = { performHaptic(); onToggleModifier(HidKeyCodes.MOD_ALT, false) },
+                            onLongPress = { performHaptic(); onToggleModifier(HidKeyCodes.MOD_ALT, true) },
+                            modifier = Modifier.weight(1f).fillMaxHeight().testTag("mod_alt")
+                        )
+                        ModifierKeyPill(
+                            label = "Win/⌘",
+                            isLatched = (state.latchedModifiers and HidKeyCodes.MOD_GUI) != 0,
+                            isLocked = (state.lockedModifiers and HidKeyCodes.MOD_GUI) != 0,
+                            onTap = { performHaptic(); onToggleModifier(HidKeyCodes.MOD_GUI, false) },
+                            onLongPress = { performHaptic(); onToggleModifier(HidKeyCodes.MOD_GUI, true) },
+                            modifier = Modifier.weight(1f).fillMaxHeight().testTag("mod_win")
+                        )
+                    }
+
+                    CompactLayoutSegmentedBar(
+                        selectedMode = state.layoutMode,
+                        height = layoutBarH,
+                        onSelect = onLayoutModeChange,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
                     Surface(
                         color = MaterialTheme.colorScheme.surface,
                         shape = MaterialTheme.shapes.medium,
                         modifier = Modifier
-                            .weight(1.1f)
+                            .fillMaxWidth()
+                            .height(mediaBarH)
                             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.medium)
                     ) {
                         Row(
-                            modifier = Modifier.padding(6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            OutlinedTextField(
-                                value = state.quickText,
-                                onValueChange = onQuickTextChange,
-                                placeholder = {
-                                    Text(
-                                        "输入英文或命令",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                },
-                                singleLine = true,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("quick_text_input")
-                            )
-                            Button(
-                                onClick = {
-                                    performHaptic()
-                                    onSendQuickText()
-                                },
-                                enabled = state.quickText.isNotEmpty() && !state.isSendingText,
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .testTag("send_quick_text_button")
-                            ) {
-                                Text(if (state.isSendingText) "发送中" else "发送")
+                            MediaIconButton(Icons.Filled.SkipPrevious, "上一曲") {
+                                performHaptic(); onTapConsumerKey(HidKeyCodes.CONSUMER_PREV_TRACK)
+                            }
+                            MediaIconButton(Icons.Filled.PlayArrow, "播放或暂停") {
+                                performHaptic(); onTapConsumerKey(HidKeyCodes.CONSUMER_PLAY_PAUSE)
+                            }
+                            MediaIconButton(Icons.Filled.SkipNext, "下一曲") {
+                                performHaptic(); onTapConsumerKey(HidKeyCodes.CONSUMER_NEXT_TRACK)
+                            }
+                            MediaIconButton(Icons.AutoMirrored.Filled.VolumeOff, "静音") {
+                                performHaptic(); onTapConsumerKey(HidKeyCodes.CONSUMER_MUTE)
+                            }
+                            MediaIconButton(Icons.AutoMirrored.Filled.VolumeDown, "音量减") {
+                                performHaptic(); onTapConsumerKey(HidKeyCodes.CONSUMER_VOLUME_DOWN)
+                            }
+                            MediaIconButton(Icons.AutoMirrored.Filled.VolumeUp, "音量加") {
+                                performHaptic(); onTapConsumerKey(HidKeyCodes.CONSUMER_VOLUME_UP)
                             }
                         }
                     }
 
-                    Row(
-                        modifier = Modifier.weight(0.9f),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        KeyboardLayoutMode.entries.forEach { mode ->
-                            FilterChip(
-                                selected = state.layoutMode == mode,
-                                onClick = { onLayoutModeChange(mode) },
-                                label = {
-                                    Text(
-                                        text = mode.title,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        maxLines = 1
-                                    )
-                                },
-                                modifier = Modifier.testTag("layout_tab_${mode.name.lowercase()}")
-                            )
-                        }
-                    }
-                }
-            } else {
-                Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.medium)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedTextField(
-                            value = state.quickText,
-                            onValueChange = onQuickTextChange,
-                            placeholder = {
-                                Text(
-                                    "输入英文或命令并发送",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            },
-                            singleLine = true,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("quick_text_input")
-                        )
-                        Button(
-                            onClick = {
-                                performHaptic()
-                                onSendQuickText()
-                            },
-                            enabled = state.quickText.isNotEmpty() && !state.isSendingText,
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag("send_quick_text_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.Send,
-                                contentDescription = "发送文本",
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Text(if (state.isSendingText) "发送中" else "发送")
-                        }
-                    }
+                    KeyboardDeckContainer(
+                        layoutMode = state.layoutMode,
+                        keyHeight = keyHeight,
+                        hGap = hGap,
+                        vGap = vGap,
+                        deckPadV = deckPadV,
+                        onTapKey = { usage, lbl ->
+                            performHaptic()
+                            onTapKey(usage, lbl)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
+        }
+    }
+}
 
-            // Sticky Modifiers
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+@Composable
+private fun CompactQuickTextBar(
+    text: String,
+    isSending: Boolean,
+    barHeight: Dp,
+    onTextChange: (String) -> Unit,
+    onSend: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier.height(barHeight),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            shape = MaterialTheme.shapes.small,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .border(1.dp, MaterialTheme.colorScheme.outline, MaterialTheme.shapes.small)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 10.dp),
+                contentAlignment = Alignment.CenterStart
             ) {
-                ModifierKeyPill(
-                    label = "Ctrl",
-                    isLatched = (state.latchedModifiers and HidKeyCodes.MOD_CTRL) != 0,
-                    isLocked = (state.lockedModifiers and HidKeyCodes.MOD_CTRL) != 0,
-                    height = modHeight,
-                    onTap = { performHaptic(); onToggleModifier(HidKeyCodes.MOD_CTRL, false) },
-                    onLongPress = { performHaptic(); onToggleModifier(HidKeyCodes.MOD_CTRL, true) },
-                    modifier = Modifier.weight(1f).testTag("mod_ctrl")
-                )
-                ModifierKeyPill(
-                    label = "Shift",
-                    isLatched = (state.latchedModifiers and HidKeyCodes.MOD_SHIFT) != 0,
-                    isLocked = (state.lockedModifiers and HidKeyCodes.MOD_SHIFT) != 0,
-                    height = modHeight,
-                    onTap = { performHaptic(); onToggleModifier(HidKeyCodes.MOD_SHIFT, false) },
-                    onLongPress = { performHaptic(); onToggleModifier(HidKeyCodes.MOD_SHIFT, true) },
-                    modifier = Modifier.weight(1f).testTag("mod_shift")
-                )
-                ModifierKeyPill(
-                    label = "Alt",
-                    isLatched = (state.latchedModifiers and HidKeyCodes.MOD_ALT) != 0,
-                    isLocked = (state.lockedModifiers and HidKeyCodes.MOD_ALT) != 0,
-                    height = modHeight,
-                    onTap = { performHaptic(); onToggleModifier(HidKeyCodes.MOD_ALT, false) },
-                    onLongPress = { performHaptic(); onToggleModifier(HidKeyCodes.MOD_ALT, true) },
-                    modifier = Modifier.weight(1f).testTag("mod_alt")
-                )
-                ModifierKeyPill(
-                    label = "Win/⌘",
-                    isLatched = (state.latchedModifiers and HidKeyCodes.MOD_GUI) != 0,
-                    isLocked = (state.lockedModifiers and HidKeyCodes.MOD_GUI) != 0,
-                    height = modHeight,
-                    onTap = { performHaptic(); onToggleModifier(HidKeyCodes.MOD_GUI, false) },
-                    onLongPress = { performHaptic(); onToggleModifier(HidKeyCodes.MOD_GUI, true) },
-                    modifier = Modifier.weight(1f).testTag("mod_win")
-                )
-            }
-
-            if (!isLandscape) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    KeyboardLayoutMode.entries.forEach { mode ->
-                        FilterChip(
-                            selected = state.layoutMode == mode,
-                            onClick = { onLayoutModeChange(mode) },
-                            label = {
-                                Text(
-                                    text = mode.title,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    maxLines = 1
-                                )
-                            },
-                            modifier = Modifier.testTag("layout_tab_${mode.name.lowercase()}")
-                        )
-                    }
+                if (text.isEmpty()) {
+                    Text(
+                        text = "输入英文或命令并发送",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
-
-                Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    shape = MaterialTheme.shapes.medium,
+                BasicTextField(
+                    value = text,
+                    onValueChange = onTextChange,
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+                        color = MaterialTheme.colorScheme.onSurface
+                    ),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.medium)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        MediaIconButton(Icons.Filled.SkipPrevious, "上一曲") {
-                            performHaptic(); onTapConsumerKey(HidKeyCodes.CONSUMER_PREV_TRACK)
-                        }
-                        MediaIconButton(Icons.Filled.PlayArrow, "播放或暂停") {
-                            performHaptic(); onTapConsumerKey(HidKeyCodes.CONSUMER_PLAY_PAUSE)
-                        }
-                        MediaIconButton(Icons.Filled.SkipNext, "下一曲") {
-                            performHaptic(); onTapConsumerKey(HidKeyCodes.CONSUMER_NEXT_TRACK)
-                        }
-                        MediaIconButton(Icons.AutoMirrored.Filled.VolumeOff, "静音") {
-                            performHaptic(); onTapConsumerKey(HidKeyCodes.CONSUMER_MUTE)
-                        }
-                        MediaIconButton(Icons.AutoMirrored.Filled.VolumeDown, "音量减") {
-                            performHaptic(); onTapConsumerKey(HidKeyCodes.CONSUMER_VOLUME_DOWN)
-                        }
-                        MediaIconButton(Icons.AutoMirrored.Filled.VolumeUp, "音量加") {
-                            performHaptic(); onTapConsumerKey(HidKeyCodes.CONSUMER_VOLUME_UP)
-                        }
-                    }
+                        .testTag("quick_text_input")
+                )
+            }
+        }
+        Button(
+            onClick = onSend,
+            enabled = text.isNotEmpty() && !isSending,
+            shape = MaterialTheme.shapes.small,
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+            modifier = Modifier
+                .fillMaxHeight()
+                .testTag("send_quick_text_button")
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.Send,
+                contentDescription = "发送文本",
+                modifier = Modifier.size(15.dp)
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(
+                text = if (isSending) "发送中" else "发送",
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun CompactLayoutSegmentedBar(
+    selectedMode: KeyboardLayoutMode,
+    height: Dp,
+    onSelect: (KeyboardLayoutMode) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier.height(height),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        KeyboardLayoutMode.entries.forEach { mode ->
+            val selected = selectedMode == mode
+            val shape = RoundedCornerShape(6.dp)
+            Surface(
+                shape = shape,
+                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clip(shape)
+                    .border(
+                        1.dp,
+                        if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                        shape
+                    )
+                    .clickable { onSelect(mode) }
+                    .testTag("layout_tab_${mode.name.lowercase()}")
+            ) {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 4.dp)) {
+                    Text(
+                        text = mode.title,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
+        }
+    }
+}
 
-            // Keycap Area — disable Material minimumInteractiveComponentSize (48dp min width)
-            // so 10-column QWERTY keys scale proportionally without overlapping.
-            CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.medium)
-                ) {
-                    Box(modifier = Modifier.padding(horizontal = 5.dp, vertical = 8.dp)) {
-                        when (state.layoutMode) {
-                            KeyboardLayoutMode.QWERTY -> QwertyKeyboardDeck(
-                                keyHeight = keyHeight,
-                                onTapKey = { usage, lbl ->
-                                    performHaptic()
-                                    onTapKey(usage, lbl)
-                                }
-                            )
-                            KeyboardLayoutMode.NAV_FUNC -> FunctionNavigationDeck(
-                                keyHeight = keyHeight,
-                                onTapKey = { usage, lbl ->
-                                    performHaptic()
-                                    onTapKey(usage, lbl)
-                                }
-                            )
-                            KeyboardLayoutMode.NUMPAD -> NumpadDeck(
-                                keyHeight = keyHeight,
-                                onTapKey = { usage, lbl ->
-                                    performHaptic()
-                                    onTapKey(usage, lbl)
-                                }
-                            )
-                        }
-                    }
-                }
+@Composable
+private fun KeyboardDeckContainer(
+    layoutMode: KeyboardLayoutMode,
+    keyHeight: Dp,
+    hGap: Dp,
+    vGap: Dp,
+    deckPadV: Dp,
+    onTapKey: (Int, String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        shape = MaterialTheme.shapes.medium,
+        modifier = modifier
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.medium)
+    ) {
+        Box(modifier = Modifier.padding(horizontal = 5.dp, vertical = deckPadV)) {
+            when (layoutMode) {
+                KeyboardLayoutMode.QWERTY -> QwertyKeyboardDeck(
+                    keyHeight = keyHeight,
+                    hGap = hGap,
+                    vGap = vGap,
+                    onTapKey = onTapKey
+                )
+                KeyboardLayoutMode.NAV_FUNC -> FunctionNavigationDeck(
+                    keyHeight = keyHeight,
+                    hGap = hGap,
+                    vGap = vGap,
+                    onTapKey = onTapKey
+                )
+                KeyboardLayoutMode.NUMPAD -> NumpadDeck(
+                    keyHeight = keyHeight,
+                    hGap = hGap,
+                    vGap = vGap,
+                    onTapKey = onTapKey
+                )
             }
         }
     }
@@ -372,11 +505,19 @@ private fun MediaIconButton(
     description: String,
     onClick: () -> Unit
 ) {
-    IconButton(onClick = onClick) {
+    Box(
+        modifier = Modifier
+            .fillMaxHeight()
+            .clip(RoundedCornerShape(6.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center
+    ) {
         Icon(
             imageVector = icon,
             contentDescription = description,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp)
         )
     }
 }
@@ -387,7 +528,6 @@ private fun ModifierKeyPill(
     label: String,
     isLatched: Boolean,
     isLocked: Boolean,
-    height: Dp,
     onTap: () -> Unit,
     onLongPress: () -> Unit,
     modifier: Modifier = Modifier
@@ -399,7 +539,6 @@ private fun ModifierKeyPill(
 
     Box(
         modifier = modifier
-            .height(height)
             .clip(RoundedCornerShape(6.dp))
             .background(bgColor)
             .border(1.dp, borderColor, RoundedCornerShape(6.dp))
@@ -411,19 +550,20 @@ private fun ModifierKeyPill(
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             if (isLocked) {
                 Icon(
                     imageVector = Icons.Filled.Lock,
                     contentDescription = "已锁定",
                     tint = textColor,
-                    modifier = Modifier.size(12.dp)
+                    modifier = Modifier.size(11.dp)
                 )
             }
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
                 color = textColor,
                 maxLines = 1,
                 softWrap = false
@@ -449,7 +589,11 @@ private fun KeycapButton(
         else -> MaterialTheme.colorScheme.surface
     }
     val shape = RoundedCornerShape(6.dp)
-    val fontSize = if (label.length > 2) 11.sp else 13.sp
+    val fontSize = when {
+        keyHeight < 34.dp -> 11.sp
+        label.length > 2 -> 11.sp
+        else -> 13.sp
+    }
 
     Surface(
         shape = shape,
@@ -475,7 +619,7 @@ private fun KeycapButton(
                     imageVector = icon,
                     contentDescription = label,
                     tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier.size(if (keyHeight < 34.dp) 14.dp else 16.dp)
                 )
             } else {
                 Text(
@@ -495,6 +639,8 @@ private fun KeycapButton(
 @Composable
 private fun QwertyKeyboardDeck(
     keyHeight: Dp,
+    hGap: Dp,
+    vGap: Dp,
     onTapKey: (Int, String) -> Unit
 ) {
     val quickTopRow = listOf(
@@ -534,9 +680,6 @@ private fun QwertyKeyboardDeck(
         "V" to HidKeyCodes.KEY_V, "B" to HidKeyCodes.KEY_B, "N" to HidKeyCodes.KEY_N,
         "M" to HidKeyCodes.KEY_M, "," to HidKeyCodes.KEY_COMMA, "." to HidKeyCodes.KEY_DOT
     )
-
-    val hGap = 4.dp
-    val vGap = 6.dp
 
     Column(verticalArrangement = Arrangement.spacedBy(vGap)) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(hGap)) {
@@ -611,52 +754,44 @@ private fun QwertyKeyboardDeck(
 @Composable
 private fun FunctionNavigationDeck(
     keyHeight: Dp,
+    hGap: Dp,
+    vGap: Dp,
     onTapKey: (Int, String) -> Unit
 ) {
-    val vGap = 7.dp
     Column(verticalArrangement = Arrangement.spacedBy(vGap)) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(hGap)) {
             for (i in 1..6) {
                 val code = HidKeyCodes.KEY_F1 + i - 1
                 KeycapButton("F$i", keyHeight = keyHeight, onClick = { onTapKey(code, "F$i") }, modifier = Modifier.weight(1f))
             }
         }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(hGap)) {
             for (i in 7..12) {
                 val code = HidKeyCodes.KEY_F1 + i - 1
                 KeycapButton("F$i", keyHeight = keyHeight, onClick = { onTapKey(code, "F$i") }, modifier = Modifier.weight(1f))
             }
         }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(hGap)) {
             KeycapButton("PrtSc", keyHeight = keyHeight, onClick = { onTapKey(HidKeyCodes.KEY_PRINT_SCREEN, "PrtSc") }, modifier = Modifier.weight(1f), isModifierStyle = true)
             KeycapButton("Ins", keyHeight = keyHeight, onClick = { onTapKey(HidKeyCodes.KEY_INSERT, "Insert") }, modifier = Modifier.weight(1f))
             KeycapButton("Home", keyHeight = keyHeight, onClick = { onTapKey(HidKeyCodes.KEY_HOME, "Home") }, modifier = Modifier.weight(1f))
             KeycapButton("PgUp", keyHeight = keyHeight, onClick = { onTapKey(HidKeyCodes.KEY_PAGE_UP, "PageUp") }, modifier = Modifier.weight(1f))
         }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(hGap)) {
             KeycapButton("Menu", keyHeight = keyHeight, onClick = { onTapKey(HidKeyCodes.KEY_MENU, "Menu") }, modifier = Modifier.weight(1f), isModifierStyle = true)
             KeycapButton("Del", keyHeight = keyHeight, onClick = { onTapKey(HidKeyCodes.KEY_DELETE, "Delete") }, modifier = Modifier.weight(1f), isModifierStyle = true)
             KeycapButton("End", keyHeight = keyHeight, onClick = { onTapKey(HidKeyCodes.KEY_END, "End") }, modifier = Modifier.weight(1f))
             KeycapButton("PgDn", keyHeight = keyHeight, onClick = { onTapKey(HidKeyCodes.KEY_PAGE_DOWN, "PageDown") }, modifier = Modifier.weight(1f))
         }
-
-        Spacer(Modifier.height(2.dp))
-
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(vGap),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Row(modifier = Modifier.fillMaxWidth(0.75f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Spacer(Modifier.weight(1f))
-                KeycapButton("↑", keyHeight = keyHeight, onClick = { onTapKey(HidKeyCodes.KEY_UP, "Up ↑") }, modifier = Modifier.weight(1f), isModifierStyle = true)
-                Spacer(Modifier.weight(1f))
-            }
-            Row(modifier = Modifier.fillMaxWidth(0.75f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                KeycapButton("←", keyHeight = keyHeight, onClick = { onTapKey(HidKeyCodes.KEY_LEFT, "Left ←") }, modifier = Modifier.weight(1f), isModifierStyle = true)
-                KeycapButton("↓", keyHeight = keyHeight, onClick = { onTapKey(HidKeyCodes.KEY_DOWN, "Down ↓") }, modifier = Modifier.weight(1f), isModifierStyle = true)
-                KeycapButton("→", keyHeight = keyHeight, onClick = { onTapKey(HidKeyCodes.KEY_RIGHT, "Right →") }, modifier = Modifier.weight(1f), isModifierStyle = true)
-            }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(hGap)) {
+            Spacer(Modifier.weight(1f))
+            KeycapButton("↑", keyHeight = keyHeight, onClick = { onTapKey(HidKeyCodes.KEY_UP, "Up ↑") }, modifier = Modifier.weight(1f), isModifierStyle = true)
+            Spacer(Modifier.weight(1f))
+        }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(hGap)) {
+            KeycapButton("←", keyHeight = keyHeight, onClick = { onTapKey(HidKeyCodes.KEY_LEFT, "Left ←") }, modifier = Modifier.weight(1f), isModifierStyle = true)
+            KeycapButton("↓", keyHeight = keyHeight, onClick = { onTapKey(HidKeyCodes.KEY_DOWN, "Down ↓") }, modifier = Modifier.weight(1f), isModifierStyle = true)
+            KeycapButton("→", keyHeight = keyHeight, onClick = { onTapKey(HidKeyCodes.KEY_RIGHT, "Right →") }, modifier = Modifier.weight(1f), isModifierStyle = true)
         }
     }
 }
@@ -664,6 +799,8 @@ private fun FunctionNavigationDeck(
 @Composable
 private fun NumpadDeck(
     keyHeight: Dp,
+    hGap: Dp,
+    vGap: Dp,
     onTapKey: (Int, String) -> Unit
 ) {
     val rows = listOf(
@@ -698,9 +835,9 @@ private fun NumpadDeck(
         )
     )
 
-    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(vGap)) {
         rows.forEach { row ->
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(hGap)) {
                 row.forEach { spec ->
                     KeycapButton(
                         label = spec.label,

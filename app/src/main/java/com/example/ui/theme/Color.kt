@@ -1,7 +1,12 @@
 package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import com.example.data.AppThemeColor
+import com.example.data.DEFAULT_CUSTOM_COLOR_ARGB
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
 
 // Plain Light Surface Tokens
 val PlainBgLight = Color(0xFFF5F6F8)
@@ -45,7 +50,10 @@ data class ThemeColorPalette(
     val swatchPreview: Color
 )
 
-fun paletteFor(color: AppThemeColor): ThemeColorPalette = when (color) {
+fun paletteFor(
+    color: AppThemeColor,
+    customColorArgb: Int = DEFAULT_CUSTOM_COLOR_ARGB
+): ThemeColorPalette = when (color) {
     AppThemeColor.SLATE -> ThemeColorPalette(
         lightPrimary = Color(0xFF344054),
         lightOnPrimary = Color.White,
@@ -111,5 +119,71 @@ fun paletteFor(color: AppThemeColor): ThemeColorPalette = when (color) {
         darkContainer = Color(0xFF4C1919),
         darkOnContainer = Color(0xFFFEE2E2),
         swatchPreview = Color(0xFFDC2626)
+    )
+    AppThemeColor.CUSTOM -> buildCustomPalette(Color(customColorArgb))
+}
+
+private fun buildCustomPalette(base: Color): ThemeColorPalette {
+    val opaqueBase = base.copy(alpha = 1f)
+    val (h, s, l) = rgbToHsl(opaqueBase.red, opaqueBase.green, opaqueBase.blue)
+
+    // Ensure readable contrast on both light and dark surfaces while honoring user's hue/saturation
+    val lightPrimary = hslToColor(h, s, l.coerceIn(0.24f, 0.48f))
+    val lightOnPrimary = if (lightPrimary.luminance() > 0.42f) Color(0xFF101828) else Color.White
+    val lightContainer = hslToColor(h, (s * 0.65f).coerceAtMost(0.75f), 0.90f)
+    val lightOnContainer = hslToColor(h, s, 0.18f)
+
+    val darkPrimary = hslToColor(h, s.coerceAtMost(0.85f), l.coerceIn(0.60f, 0.78f))
+    val darkOnPrimary = if (darkPrimary.luminance() > 0.42f) Color(0xFF101828) else Color.White
+    val darkContainer = hslToColor(h, (s * 0.55f).coerceAtMost(0.65f), 0.23f)
+    val darkOnContainer = hslToColor(h, (s * 0.7f), 0.91f)
+
+    return ThemeColorPalette(
+        lightPrimary = lightPrimary,
+        lightOnPrimary = lightOnPrimary,
+        lightContainer = lightContainer,
+        lightOnContainer = lightOnContainer,
+        darkPrimary = darkPrimary,
+        darkOnPrimary = darkOnPrimary,
+        darkContainer = darkContainer,
+        darkOnContainer = darkOnContainer,
+        swatchPreview = opaqueBase
+    )
+}
+
+internal fun rgbToHsl(r: Float, g: Float, b: Float): Triple<Float, Float, Float> {
+    val maxC = max(r, max(g, b))
+    val minC = min(r, min(g, b))
+    val l = (maxC + minC) / 2f
+    if (maxC == minC) {
+        return Triple(0f, 0f, l)
+    }
+    val d = maxC - minC
+    val s = if (l > 0.5f) d / (2f - maxC - minC) else d / (maxC + minC)
+    val h = when (maxC) {
+        r -> ((g - b) / d + (if (g < b) 6f else 0f)) * 60f
+        g -> ((b - r) / d + 2f) * 60f
+        else -> ((r - g) / d + 4f) * 60f
+    }
+    return Triple((h + 360f) % 360f, s.coerceIn(0f, 1f), l.coerceIn(0f, 1f))
+}
+
+internal fun hslToColor(h: Float, s: Float, l: Float): Color {
+    val c = (1f - abs(2f * l - 1f)) * s
+    val x = c * (1f - abs((h / 60f) % 2f - 1f))
+    val m = l - c / 2f
+    val (r1, g1, b1) = when {
+        h < 60f -> Triple(c, x, 0f)
+        h < 120f -> Triple(x, c, 0f)
+        h < 180f -> Triple(0f, c, x)
+        h < 240f -> Triple(0f, x, c)
+        h < 300f -> Triple(x, 0f, c)
+        else -> Triple(c, 0f, x)
+    }
+    return Color(
+        red = (r1 + m).coerceIn(0f, 1f),
+        green = (g1 + m).coerceIn(0f, 1f),
+        blue = (b1 + m).coerceIn(0f, 1f),
+        alpha = 1f
     )
 }

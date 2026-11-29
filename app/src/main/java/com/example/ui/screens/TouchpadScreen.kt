@@ -78,6 +78,7 @@ fun TouchpadScreen(
             .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
         val isLandscape = maxWidth > maxHeight && maxHeight < 520.dp
+        val isCompactHeight = maxHeight < 480.dp
 
         Column(
             modifier = Modifier.fillMaxSize(),
@@ -300,6 +301,7 @@ fun TouchpadScreen(
             }
 
             if (!isLandscape) {
+                val btnHeight = if (isCompactHeight) 42.dp else 50.dp
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -312,7 +314,7 @@ fun TouchpadScreen(
                         },
                         modifier = Modifier
                             .weight(1.4f)
-                            .height(50.dp)
+                            .height(btnHeight)
                             .testTag("mouse_left_button")
                     )
                     MousePhysicalButton(
@@ -323,7 +325,7 @@ fun TouchpadScreen(
                         },
                         modifier = Modifier
                             .weight(0.8f)
-                            .height(50.dp)
+                            .height(btnHeight)
                             .testTag("mouse_middle_button")
                     )
                     MousePhysicalButton(
@@ -334,7 +336,7 @@ fun TouchpadScreen(
                         },
                         modifier = Modifier
                             .weight(1.4f)
-                            .height(50.dp)
+                            .height(btnHeight)
                             .testTag("mouse_right_button")
                     )
                 }

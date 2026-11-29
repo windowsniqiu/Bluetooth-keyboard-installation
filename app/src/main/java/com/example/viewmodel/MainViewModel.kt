@@ -258,6 +258,10 @@ class MainViewModel(
         viewModelScope.launch { repository.preferencesRepository.setThemeColor(color) }
     }
 
+    fun setCustomThemeColor(argb: Int) {
+        viewModelScope.launch { repository.preferencesRepository.setCustomThemeColor(argb) }
+    }
+
     // ==================== Custom Shortcuts ====================
 
     fun triggerShortcut(shortcut: ShortcutEntity) {

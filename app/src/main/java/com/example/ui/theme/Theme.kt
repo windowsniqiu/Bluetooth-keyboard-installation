@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.example.data.AppThemeColor
 import com.example.data.AppThemeMode
+import com.example.data.DEFAULT_CUSTOM_COLOR_ARGB
 
 val DeckShapes = Shapes(
     extraSmall = RoundedCornerShape(4.dp),
@@ -24,6 +25,7 @@ val DeckShapes = Shapes(
 fun BlueDeckTheme(
     themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     themeColor: AppThemeColor = AppThemeColor.SLATE,
+    customThemeColorArgb: Int = DEFAULT_CUSTOM_COLOR_ARGB,
     content: @Composable () -> Unit
 ) {
     val isDark = when (themeMode) {
@@ -32,7 +34,7 @@ fun BlueDeckTheme(
         AppThemeMode.DARK -> true
     }
 
-    val palette = paletteFor(themeColor)
+    val palette = paletteFor(themeColor, customThemeColorArgb)
 
     val colorScheme = if (isDark) {
         darkColorScheme(

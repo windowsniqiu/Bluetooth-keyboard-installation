@@ -1,8 +1,11 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -28,8 +31,10 @@ import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -37,20 +42,29 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.AppThemeColor
@@ -58,7 +72,10 @@ import com.example.data.AppThemeMode
 import com.example.data.TouchpadSettings
 import com.example.hid.HidConnectionState
 import com.example.hid.HostConnectionStatus
+import com.example.ui.theme.hslToColor
 import com.example.ui.theme.paletteFor
+import com.example.ui.theme.rgbToHsl
+import kotlin.math.roundToInt
 
 @Composable
 fun SettingsScreen(
@@ -66,6 +83,7 @@ fun SettingsScreen(
     hidState: HidConnectionState,
     onSetThemeMode: (AppThemeMode) -> Unit,
     onSetThemeColor: (AppThemeColor) -> Unit,
+    onSetCustomThemeColor: (Int) -> Unit,
     onUpdatePointerSensitivity: (Float) -> Unit,
     onUpdateScrollSensitivity: (Float) -> Unit,
     onSetNaturalScroll: (Boolean) -> Unit,
@@ -75,9 +93,10 @@ fun SettingsScreen(
     modifier: Modifier = Modifier
 ) {
     var showUsageGuideDialog by remember { mutableStateOf(false) }
+    var showRgbPickerDialog by remember { mutableStateOf(false) }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val isWide = maxWidth >= 640.dp
+        val isWide = maxWidth >= 600.dp
 
         if (isWide) {
             Row(
@@ -94,7 +113,8 @@ fun SettingsScreen(
                     AppearanceSection(
                         settings = settings,
                         onSetThemeMode = onSetThemeMode,
-                        onSetThemeColor = onSetThemeColor
+                        onSetThemeColor = onSetThemeColor,
+                        onOpenRgbPicker = { showRgbPickerDialog = true }
                     )
                     BluetoothSummarySection(
                         hidState = hidState,
@@ -129,7 +149,8 @@ fun SettingsScreen(
                 AppearanceSection(
                     settings = settings,
                     onSetThemeMode = onSetThemeMode,
-                    onSetThemeColor = onSetThemeColor
+                    onSetThemeColor = onSetThemeColor,
+                    onOpenRgbPicker = { showRgbPickerDialog = true }
                 )
                 InputPreferencesSection(
                     settings = settings,
@@ -153,6 +174,17 @@ fun SettingsScreen(
 
     if (showUsageGuideDialog) {
         UsageGuideDialog(onDismiss = { showUsageGuideDialog = false })
+    }
+
+    if (showRgbPickerDialog) {
+        RgbColorPickerDialog(
+            initialColorArgb = settings.customThemeColorArgb,
+            onDismiss = { showRgbPickerDialog = false },
+            onConfirm = { newArgb ->
+                onSetCustomThemeColor(newArgb)
+                showRgbPickerDialog = false
+            }
+        )
     }
 }
 
@@ -239,7 +271,8 @@ private fun GuideBlock(title: String, body: String) {
 private fun AppearanceSection(
     settings: TouchpadSettings,
     onSetThemeMode: (AppThemeMode) -> Unit,
-    onSetThemeColor: (AppThemeColor) -> Unit
+    onSetThemeColor: (AppThemeColor) -> Unit,
+    onOpenRgbPicker: () -> Unit
 ) {
     Surface(
         color = MaterialTheme.colorScheme.surface,
@@ -313,8 +346,17 @@ private fun AppearanceSection(
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    val activeLabel = if (settings.themeColor == AppThemeColor.CUSTOM) {
+                        val c = Color(settings.customThemeColorArgb)
+                        val r = (c.red * 255).roundToInt()
+                        val g = (c.green * 255).roundToInt()
+                        val b = (c.blue * 255).roundToInt()
+                        String.format("自定义 #%02X%02X%02X", r, g, b)
+                    } else {
+                        settings.themeColor.label
+                    }
                     Text(
-                        text = settings.themeColor.label,
+                        text = activeLabel,
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.SemiBold
@@ -327,7 +369,7 @@ private fun AppearanceSection(
                 ) {
                     AppThemeColor.entries.forEach { colorOption ->
                         val selected = settings.themeColor == colorOption
-                        val previewColor = paletteFor(colorOption).swatchPreview
+                        val previewColor = paletteFor(colorOption, settings.customThemeColorArgb).swatchPreview
                         Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
@@ -340,26 +382,56 @@ private fun AppearanceSection(
                                     if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
                                     else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
                                 )
-                                .clickable { onSetThemeColor(colorOption) }
+                                .clickable {
+                                    if (colorOption == AppThemeColor.CUSTOM) {
+                                        onOpenRgbPicker()
+                                    } else {
+                                        onSetThemeColor(colorOption)
+                                    }
+                                }
                                 .padding(horizontal = 10.dp, vertical = 8.dp)
                                 .testTag("theme_color_${colorOption.name.lowercase()}"),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(20.dp)
-                                    .clip(CircleShape)
-                                    .background(previewColor),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (selected) {
+                            if (colorOption == AppThemeColor.CUSTOM) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(20.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (selected) previewColor else Color.Transparent
+                                        )
+                                        .border(
+                                            1.dp,
+                                            if (selected) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.primary,
+                                            CircleShape
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
                                     Icon(
-                                        imageVector = Icons.Filled.Check,
-                                        contentDescription = "已选中",
-                                        tint = Color.White,
+                                        imageVector = Icons.Filled.Palette,
+                                        contentDescription = "RGB调色板",
+                                        tint = if (selected) Color.White else MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(13.dp)
                                     )
+                                }
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .size(20.dp)
+                                        .clip(CircleShape)
+                                        .background(previewColor),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (selected) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Check,
+                                            contentDescription = "已选中",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                    }
                                 }
                             }
                             Text(
@@ -372,6 +444,236 @@ private fun AppearanceSection(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun RgbColorPickerDialog(
+    initialColorArgb: Int,
+    onDismiss: () -> Unit,
+    onConfirm: (Int) -> Unit
+) {
+    val initColor = remember(initialColorArgb) { Color(initialColorArgb) }
+    var red by remember(initialColorArgb) { mutableIntStateOf((initColor.red * 255f).roundToInt().coerceIn(0, 255)) }
+    var green by remember(initialColorArgb) { mutableIntStateOf((initColor.green * 255f).roundToInt().coerceIn(0, 255)) }
+    var blue by remember(initialColorArgb) { mutableIntStateOf((initColor.blue * 255f).roundToInt().coerceIn(0, 255)) }
+
+    val initialHsl = remember(initialColorArgb) { rgbToHsl(red / 255f, green / 255f, blue / 255f) }
+    var pointerXFrac by remember { mutableFloatStateOf((initialHsl.first / 360f).coerceIn(0f, 1f)) }
+    var pointerYFrac by remember { mutableFloatStateOf((1f - initialHsl.third).coerceIn(0f, 1f)) }
+
+    val selectedColor = Color(red = red / 255f, green = green / 255f, blue = blue / 255f, alpha = 1f)
+    val hexCode = String.format("#%02X%02X%02X", red, green, blue)
+
+    fun updateFromPalette(xFrac: Float, yFrac: Float) {
+        val fx = xFrac.coerceIn(0f, 1f)
+        val fy = yFrac.coerceIn(0f, 1f)
+        pointerXFrac = fx
+        pointerYFrac = fy
+        val hue = fx * 360f
+        // Top = bright pastel (L=0.82), middle = vivid (L=0.50), bottom = deep (L=0.18)
+        val lightness = (0.82f - fy * 0.64f).coerceIn(0.18f, 0.82f)
+        val c = hslToColor(hue, 0.88f, lightness)
+        red = (c.red * 255f).roundToInt().coerceIn(0, 255)
+        green = (c.green * 255f).roundToInt().coerceIn(0, 255)
+        blue = (c.blue * 255f).roundToInt().coerceIn(0, 255)
+    }
+
+    fun syncPointerFromRgb(r: Int, g: Int, b: Int) {
+        val (h, _, l) = rgbToHsl(r / 255f, g / 255f, b / 255f)
+        pointerXFrac = (h / 360f).coerceIn(0f, 1f)
+        pointerYFrac = ((0.82f - l) / 0.64f).coerceIn(0f, 1f)
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("自定义 RGB 调色板") },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // Live Color Preview + Hex / RGB readout
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp))
+                        .padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(selectedColor)
+                            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(6.dp))
+                    )
+                    Column {
+                        Text(
+                            text = hexCode,
+                            style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace),
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "RGB($red, $green, $blue)",
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                // 2D Interactive Color Palette Canvas
+                val hueColors = remember {
+                    listOf(
+                        Color(0xFFFF0000),
+                        Color(0xFFFFFF00),
+                        Color(0xFF00FF00),
+                        Color(0xFF00FFFF),
+                        Color(0xFF0000FF),
+                        Color(0xFFFF00FF),
+                        Color(0xFFFF0000)
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(140.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
+                        .pointerInput(Unit) {
+                            detectTapGestures { offset ->
+                                updateFromPalette(offset.x / size.width, offset.y / size.height)
+                            }
+                        }
+                        .pointerInput(Unit) {
+                            detectDragGestures { change, _ ->
+                                change.consume()
+                                updateFromPalette(
+                                    change.position.x / size.width,
+                                    change.position.y / size.height
+                                )
+                            }
+                        }
+                        .testTag("rgb_palette_canvas")
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        drawRect(brush = Brush.horizontalGradient(hueColors))
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = 0.55f),
+                                    Color.Transparent,
+                                    Color.Black.copy(alpha = 0.65f)
+                                )
+                            )
+                        )
+                        val cx = (pointerXFrac * size.width).coerceIn(0f, size.width)
+                        val cy = (pointerYFrac * size.height).coerceIn(0f, size.height)
+                        drawCircle(
+                            color = Color.White,
+                            radius = 9.dp.toPx(),
+                            center = Offset(cx, cy),
+                            style = Stroke(width = 2.5.dp.toPx())
+                        )
+                        drawCircle(
+                            color = Color.Black.copy(alpha = 0.5f),
+                            radius = 10.5.dp.toPx(),
+                            center = Offset(cx, cy),
+                            style = Stroke(width = 1.dp.toPx())
+                        )
+                    }
+                }
+
+                // Exact R / G / B Sliders
+                RgbChannelSlider(
+                    channel = "R",
+                    value = red,
+                    trackColor = Color(0xFFDC2626),
+                    onValueChange = {
+                        red = it
+                        syncPointerFromRgb(red, green, blue)
+                    },
+                    testTag = "rgb_slider_r"
+                )
+                RgbChannelSlider(
+                    channel = "G",
+                    value = green,
+                    trackColor = Color(0xFF16A34A),
+                    onValueChange = {
+                        green = it
+                        syncPointerFromRgb(red, green, blue)
+                    },
+                    testTag = "rgb_slider_g"
+                )
+                RgbChannelSlider(
+                    channel = "B",
+                    value = blue,
+                    trackColor = Color(0xFF2563EB),
+                    onValueChange = {
+                        blue = it
+                        syncPointerFromRgb(red, green, blue)
+                    },
+                    testTag = "rgb_slider_b"
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("取消")
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(selectedColor.toArgb()) },
+                modifier = Modifier.testTag("rgb_apply_button")
+            ) {
+                Text("应用")
+            }
+        }
+    )
+}
+
+@Composable
+private fun RgbChannelSlider(
+    channel: String,
+    value: Int,
+    trackColor: Color,
+    onValueChange: (Int) -> Unit,
+    testTag: String
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = channel,
+            style = MaterialTheme.typography.labelLarge.copy(fontFamily = FontFamily.Monospace),
+            color = trackColor,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.width(16.dp)
+        )
+        Slider(
+            value = value.toFloat(),
+            onValueChange = { onValueChange(it.roundToInt().coerceIn(0, 255)) },
+            valueRange = 0f..255f,
+            colors = SliderDefaults.colors(
+                thumbColor = trackColor,
+                activeTrackColor = trackColor
+            ),
+            modifier = Modifier
+                .weight(1f)
+                .testTag(testTag)
+        )
+        Text(
+            text = value.toString().padStart(3, ' '),
+            style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
+            modifier = Modifier.width(30.dp)
+        )
     }
 }
 

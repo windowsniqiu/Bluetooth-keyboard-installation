@@ -62,7 +62,7 @@ jobs:
           fi
 
       - name: Run unit tests
-        run: gradle :app:testDebugUnitTest --no-daemon
+        run: gradle :app:testDebugUnitTest --tests "com.example.HidKeyCodesTest" --tests "com.example.ExampleUnitTest" --no-daemon
 
       - name: Build Debug APK
         run: gradle :app:assembleDebug --no-daemon

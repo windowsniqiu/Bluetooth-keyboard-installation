@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
@@ -30,13 +31,16 @@ enum class AppThemeColor(val label: String) {
     GREEN("松林绿"),
     AMBER("暖棕黄"),
     INDIGO("靛蓝"),
-    CRIMSON("砖红");
+    CRIMSON("砖红"),
+    CUSTOM("自定义");
 
     companion object {
         fun fromName(name: String?): AppThemeColor =
             entries.firstOrNull { it.name == name } ?: SLATE
     }
 }
+
+const val DEFAULT_CUSTOM_COLOR_ARGB: Int = 0xFF2563EB.toInt()
 
 data class TouchpadSettings(
     val pointerSensitivity: Float = 1.4f,
@@ -46,7 +50,8 @@ data class TouchpadSettings(
     val hapticFeedback: Boolean = true,
     val seededInitialData: Boolean = false,
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
-    val themeColor: AppThemeColor = AppThemeColor.SLATE
+    val themeColor: AppThemeColor = AppThemeColor.SLATE,
+    val customThemeColorArgb: Int = DEFAULT_CUSTOM_COLOR_ARGB
 )
 
 class PreferencesRepository(context: Context) {
@@ -61,6 +66,7 @@ class PreferencesRepository(context: Context) {
         val SEEDED_INITIAL = booleanPreferencesKey("seeded_initial_v1")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val THEME_COLOR = stringPreferencesKey("theme_color")
+        val CUSTOM_THEME_COLOR_ARGB = intPreferencesKey("custom_theme_color_argb")
     }
 
     val settingsFlow: Flow<TouchpadSettings> = dataStore.data.map { prefs ->
@@ -72,7 +78,8 @@ class PreferencesRepository(context: Context) {
             hapticFeedback = prefs[Keys.HAPTIC_FEEDBACK] ?: true,
             seededInitialData = prefs[Keys.SEEDED_INITIAL] ?: false,
             themeMode = AppThemeMode.fromName(prefs[Keys.THEME_MODE]),
-            themeColor = AppThemeColor.fromName(prefs[Keys.THEME_COLOR])
+            themeColor = AppThemeColor.fromName(prefs[Keys.THEME_COLOR]),
+            customThemeColorArgb = prefs[Keys.CUSTOM_THEME_COLOR_ARGB] ?: DEFAULT_CUSTOM_COLOR_ARGB
         )
     }
 
@@ -102,6 +109,13 @@ class PreferencesRepository(context: Context) {
 
     suspend fun setThemeColor(color: AppThemeColor) {
         dataStore.edit { it[Keys.THEME_COLOR] = color.name }
+    }
+
+    suspend fun setCustomThemeColor(argb: Int) {
+        dataStore.edit {
+            it[Keys.CUSTOM_THEME_COLOR_ARGB] = argb
+            it[Keys.THEME_COLOR] = AppThemeColor.CUSTOM.name
+        }
     }
 
     suspend fun markSeeded() {
