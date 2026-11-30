@@ -76,3 +76,15 @@ interface MacroScriptDao {
         return scriptId
     }
 }
+
+@Dao
+interface CustomPadDao {
+    @Query("SELECT * FROM custom_pads ORDER BY updatedAt DESC, id DESC")
+    fun observeAll(): Flow<List<CustomPadEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(item: CustomPadEntity): Long
+
+    @Query("DELETE FROM custom_pads WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}

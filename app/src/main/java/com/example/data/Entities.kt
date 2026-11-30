@@ -80,3 +80,13 @@ data class MacroScriptWithSteps(
     val orderedSteps: List<MacroStepEntity>
         get() = steps.sortedBy { it.stepOrder }
 }
+
+@Entity(tableName = "custom_pads")
+data class CustomPadEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val orientationMode: String = PadOrientation.LANDSCAPE.raw,
+    val controlsJson: String = "[]",
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
+)

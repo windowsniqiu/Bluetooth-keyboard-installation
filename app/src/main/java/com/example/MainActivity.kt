@@ -25,11 +25,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.SportsEsports
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material3.HorizontalDivider
@@ -55,6 +57,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination.Companion.hierarchy
@@ -67,6 +70,7 @@ import com.example.data.BackgroundMediaType
 import com.example.ui.components.BluetoothConnectionSheet
 import com.example.ui.components.CustomBackgroundLayer
 import com.example.ui.components.HidStatusTopBar
+import com.example.ui.screens.CustomPadScreen
 import com.example.ui.screens.KeyboardScreen
 import com.example.ui.screens.ScriptsScreen
 import com.example.ui.screens.SettingsScreen
@@ -110,6 +114,13 @@ enum class DeckDestination(
         unselectedIcon = Icons.Outlined.Terminal,
         testTag = "nav_tab_scripts"
     ),
+    CUSTOM_PAD(
+        route = "custom_pad",
+        labelRes = R.string.nav_custom_pad,
+        selectedIcon = Icons.Filled.SportsEsports,
+        unselectedIcon = Icons.Outlined.SportsEsports,
+        testTag = "nav_tab_custom_pad"
+    ),
     SETTINGS(
         route = "settings",
         labelRes = R.string.nav_settings,
@@ -147,6 +158,8 @@ fun BlueDeckApp(viewModel: MainViewModel) {
     val macroScripts by viewModel.macroScripts.collectAsStateWithLifecycle()
     val keyboardState by viewModel.keyboardState.collectAsStateWithLifecycle()
     val macroExecution by viewModel.macroExecution.collectAsStateWithLifecycle()
+    val customPads by viewModel.customPads.collectAsStateWithLifecycle()
+    val selectedCustomPadId by viewModel.selectedCustomPadId.collectAsStateWithLifecycle()
 
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
@@ -226,8 +239,9 @@ fun BlueDeckApp(viewModel: MainViewModel) {
                                     label = {
                                         Text(
                                             text = stringResource(dest.labelRes),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            maxLines = 1
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                            maxLines = 1,
+                                            softWrap = false
                                         )
                                     },
                                     modifier = Modifier.testTag(dest.testTag)
@@ -339,6 +353,20 @@ fun BlueDeckApp(viewModel: MainViewModel) {
                                 onSaveScript = viewModel::saveScript,
                                 onDuplicateScript = viewModel::duplicateScript,
                                 onDeleteScript = viewModel::deleteScript
+                            )
+                        }
+                        composable(DeckDestination.CUSTOM_PAD.route) {
+                            CustomPadScreen(
+                                pads = customPads,
+                                selectedPadId = selectedCustomPadId,
+                                hapticEnabled = touchpadSettings.hapticFeedback,
+                                hasCustomBackground = hasBackground,
+                                onSelectPad = viewModel::selectCustomPad,
+                                onSavePad = viewModel::saveCustomPad,
+                                onDeletePad = viewModel::deleteCustomPad,
+                                onUpdateGamepadKeyboard = viewModel::updateGamepadKeyboardState,
+                                onUpdateGamepadMouse = viewModel::updateGamepadMouseState,
+                                onReleaseAllGamepad = viewModel::releaseAllGamepadInput
                             )
                         }
                         composable(DeckDestination.SETTINGS.route) {

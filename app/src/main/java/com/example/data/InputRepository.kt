@@ -7,10 +7,12 @@ import kotlinx.coroutines.flow.first
 class InputRepository(
     private val shortcutDao: ShortcutDao,
     private val macroScriptDao: MacroScriptDao,
+    private val customPadDao: CustomPadDao,
     val preferencesRepository: PreferencesRepository
 ) {
     val shortcuts: Flow<List<ShortcutEntity>> = shortcutDao.observeAll()
     val macroScripts: Flow<List<MacroScriptWithSteps>> = macroScriptDao.observeAllWithSteps()
+    val customPads: Flow<List<CustomPadEntity>> = customPadDao.observeAll()
 
     suspend fun ensureSeededIfFirstLaunch() {
         val prefs = preferencesRepository.settingsFlow.first()
@@ -41,6 +43,11 @@ class InputRepository(
     }
 
     suspend fun deleteScript(scriptId: Long) = macroScriptDao.deleteScriptById(scriptId)
+
+    suspend fun saveCustomPad(pad: CustomPadEntity): Long =
+        customPadDao.upsert(pad.copy(updatedAt = System.currentTimeMillis()))
+
+    suspend fun deleteCustomPad(id: Long) = customPadDao.deleteById(id)
 
     private fun defaultShortcuts(): List<ShortcutEntity> = listOf(
         ShortcutEntity(

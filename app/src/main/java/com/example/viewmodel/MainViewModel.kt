@@ -10,6 +10,7 @@ import com.example.data.AppThemeColor
 import com.example.data.AppThemeMode
 import com.example.data.BackgroundOrientationMode
 import com.example.data.BackgroundSlot
+import com.example.data.CustomPadEntity
 import com.example.data.InputRepository
 import com.example.data.MacroScriptEntity
 import com.example.data.MacroScriptWithSteps
@@ -88,6 +89,16 @@ class MainViewModel(
             started = SharingStarted.WhileSubscribed(5000),
             initialValue = emptyList()
         )
+
+    val customPads: StateFlow<List<CustomPadEntity>> = repository.customPads
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
+    private val _selectedCustomPadId = MutableStateFlow(0L)
+    val selectedCustomPadId: StateFlow<Long> = _selectedCustomPadId.asStateFlow()
 
     private val _keyboardState = MutableStateFlow(KeyboardUiState())
     val keyboardState: StateFlow<KeyboardUiState> = _keyboardState.asStateFlow()
@@ -440,6 +451,38 @@ class MainViewModel(
         }
     }
 
+    fun selectCustomPad(id: Long) {
+        _selectedCustomPadId.value = id
+    }
+
+    fun saveCustomPad(pad: CustomPadEntity) {
+        viewModelScope.launch {
+            val savedId = repository.saveCustomPad(pad)
+            _selectedCustomPadId.value = savedId
+        }
+    }
+
+    fun deleteCustomPad(id: Long) {
+        viewModelScope.launch {
+            repository.deleteCustomPad(id)
+            if (_selectedCustomPadId.value == id) {
+                _selectedCustomPadId.value = 0L
+            }
+        }
+    }
+
+    fun updateGamepadKeyboardState(modifierMask: Int, keyCodes: IntArray, labelHint: String?) {
+        hidController.sendKeyboardReport(modifierMask, keyCodes, labelHint)
+    }
+
+    fun updateGamepadMouseState(buttons: Int, dx: Int = 0, dy: Int = 0) {
+        hidController.sendMouseReport(buttons = buttons, dx = dx, dy = dy, wheel = 0)
+    }
+
+    fun releaseAllGamepadInput() {
+        hidController.releaseAll()
+    }
+
     override fun onCleared() {
         super.onCleared()
         macroJob?.cancel()
@@ -455,7 +498,12 @@ class MainViewModel(
                     val appContext = context.applicationContext
                     val db = AppDatabase.getInstance(appContext)
                     val prefs = PreferencesRepository(appContext)
-                    val repo = InputRepository(db.shortcutDao(), db.macroScriptDao(), prefs)
+                    val repo = InputRepository(
+                        db.shortcutDao(),
+                        db.macroScriptDao(),
+                        db.customPadDao(),
+                        prefs
+                    )
                     val hid = BluetoothHidController(appContext)
                     return MainViewModel(hid, repo) as T
                 }
