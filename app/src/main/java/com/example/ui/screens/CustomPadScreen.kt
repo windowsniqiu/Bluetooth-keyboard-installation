@@ -67,22 +67,17 @@ import com.example.data.PadOrientation
 fun CustomPadScreen(
     pads: List<CustomPadEntity>,
     selectedPadId: Long,
-    hapticEnabled: Boolean,
     hasCustomBackground: Boolean = false,
     onSelectPad: (Long) -> Unit,
-    onSavePad: (CustomPadEntity) -> Unit,
+    onOpenEditor: (CustomPadEntity) -> Unit,
+    onLaunchPad: (CustomPadEntity) -> Unit,
     onDeletePad: (Long) -> Unit,
-    onUpdateGamepadKeyboard: (Int, IntArray, String?) -> Unit,
-    onUpdateGamepadMouse: (Int, Int, Int) -> Unit,
-    onReleaseAllGamepad: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val activePad = remember(pads, selectedPadId) {
         pads.firstOrNull { it.id == selectedPadId } ?: pads.firstOrNull()
     }
 
-    var editingPad by remember { mutableStateOf<CustomPadEntity?>(null) }
-    var playingPad by remember { mutableStateOf<CustomPadEntity?>(null) }
     var deleteCandidate by remember { mutableStateOf<CustomPadEntity?>(null) }
 
     val cardColor = if (hasCustomBackground) {
@@ -92,10 +87,12 @@ fun CustomPadScreen(
     }
 
     fun openNewPadEditor() {
-        editingPad = CustomPadEntity(
-            name = "游戏键位 ${pads.size + 1}",
-            orientationMode = PadOrientation.LANDSCAPE.raw,
-            controlsJson = "[]"
+        onOpenEditor(
+            CustomPadEntity(
+                name = "游戏键位 ${pads.size + 1}",
+                orientationMode = PadOrientation.LANDSCAPE.raw,
+                controlsJson = "[]"
+            )
         )
     }
 
@@ -120,13 +117,13 @@ fun CustomPadScreen(
                     PadActionPanel(
                         selectedPad = activePad,
                         cardColor = cardColor,
-                        onLaunch = { activePad?.let { playingPad = it } },
+                        onLaunch = { activePad?.let(onLaunchPad) },
                         onCustomize = {
-                            editingPad = activePad ?: CustomPadEntity(
-                                name = "游戏键位 ${pads.size + 1}",
-                                orientationMode = PadOrientation.LANDSCAPE.raw,
-                                controlsJson = "[]"
-                            )
+                            if (activePad != null) {
+                                onOpenEditor(activePad)
+                            } else {
+                                openNewPadEditor()
+                            }
                         }
                     )
                 }
@@ -137,7 +134,7 @@ fun CustomPadScreen(
                     cardColor = cardColor,
                     onSelect = onSelectPad,
                     onNewPad = ::openNewPadEditor,
-                    onEdit = { editingPad = it },
+                    onEdit = onOpenEditor,
                     onRequestDelete = { deleteCandidate = it },
                     modifier = Modifier
                         .weight(1f)
@@ -152,13 +149,13 @@ fun CustomPadScreen(
                 PadActionPanel(
                     selectedPad = activePad,
                     cardColor = cardColor,
-                    onLaunch = { activePad?.let { playingPad = it } },
+                    onLaunch = { activePad?.let(onLaunchPad) },
                     onCustomize = {
-                        editingPad = activePad ?: CustomPadEntity(
-                            name = "游戏键位 ${pads.size + 1}",
-                            orientationMode = PadOrientation.LANDSCAPE.raw,
-                            controlsJson = "[]"
-                        )
+                        if (activePad != null) {
+                            onOpenEditor(activePad)
+                        } else {
+                            openNewPadEditor()
+                        }
                     }
                 )
 
@@ -168,7 +165,7 @@ fun CustomPadScreen(
                     cardColor = cardColor,
                     onSelect = onSelectPad,
                     onNewPad = ::openNewPadEditor,
-                    onEdit = { editingPad = it },
+                    onEdit = onOpenEditor,
                     onRequestDelete = { deleteCandidate = it },
                     modifier = Modifier
                         .fillMaxWidth()
@@ -198,29 +195,6 @@ fun CustomPadScreen(
                     Text("取消")
                 }
             }
-        )
-    }
-
-    editingPad?.let { target ->
-        CustomPadEditorOverlay(
-            initialPad = target,
-            hapticEnabled = hapticEnabled,
-            onDismiss = { editingPad = null },
-            onSave = { saved ->
-                onSavePad(saved)
-                editingPad = null
-            }
-        )
-    }
-
-    playingPad?.let { target ->
-        CustomPadPlayOverlay(
-            pad = target,
-            hapticEnabled = hapticEnabled,
-            onUpdateKeyboard = onUpdateGamepadKeyboard,
-            onUpdateMouse = onUpdateGamepadMouse,
-            onReleaseAll = onReleaseAllGamepad,
-            onExit = { playingPad = null }
         )
     }
 }

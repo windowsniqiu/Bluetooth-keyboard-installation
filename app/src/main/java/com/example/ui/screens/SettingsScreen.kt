@@ -34,7 +34,10 @@ import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Palette
@@ -50,6 +53,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -72,7 +76,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -85,6 +91,7 @@ import com.example.data.BackgroundSlot
 import com.example.data.TouchpadSettings
 import com.example.hid.HidConnectionState
 import com.example.hid.HostConnectionStatus
+import com.example.mcp.McpServerStatus
 import com.example.ui.components.BackgroundThumbnailPreview
 import com.example.ui.theme.hslToColor
 import com.example.ui.theme.paletteFor
@@ -96,6 +103,7 @@ import kotlin.math.roundToInt
 fun SettingsScreen(
     settings: TouchpadSettings,
     hidState: HidConnectionState,
+    mcpStatus: McpServerStatus,
     onSetThemeMode: (AppThemeMode) -> Unit,
     onSetThemeColor: (AppThemeColor) -> Unit,
     onSetCustomThemeColor: (Int) -> Unit,
@@ -109,6 +117,8 @@ fun SettingsScreen(
     onSetNaturalScroll: (Boolean) -> Unit,
     onSetTapToClick: (Boolean) -> Unit,
     onSetHapticFeedback: (Boolean) -> Unit,
+    onSetMcpServerEnabled: (Boolean) -> Unit,
+    onSetMcpServerPort: (Int) -> Unit,
     onOpenBluetoothSheet: () -> Unit,
     hasCustomBackground: Boolean = false,
     modifier: Modifier = Modifier
@@ -188,6 +198,14 @@ fun SettingsScreen(
                         cardColor = cardColor,
                         onOpenBluetoothSheet = onOpenBluetoothSheet
                     )
+                    McpServerSection(
+                        enabled = settings.mcpServerEnabled,
+                        port = settings.mcpServerPort,
+                        mcpStatus = mcpStatus,
+                        cardColor = cardColor,
+                        onSetEnabled = onSetMcpServerEnabled,
+                        onSetPort = onSetMcpServerPort
+                    )
                     UsageGuideButton(
                         onClick = { showUsageGuideDialog = true }
                     )
@@ -230,6 +248,14 @@ fun SettingsScreen(
                     hidState = hidState,
                     cardColor = cardColor,
                     onOpenBluetoothSheet = onOpenBluetoothSheet
+                )
+                McpServerSection(
+                    enabled = settings.mcpServerEnabled,
+                    port = settings.mcpServerPort,
+                    mcpStatus = mcpStatus,
+                    cardColor = cardColor,
+                    onSetEnabled = onSetMcpServerEnabled,
+                    onSetPort = onSetMcpServerPort
                 )
                 UsageGuideButton(
                     onClick = { showUsageGuideDialog = true }
@@ -825,14 +851,36 @@ private fun InputPreferencesSection(
             )
 
             val testHaptics = rememberHapticController(true)
-            PlainSwitchRow(
-                title = "按键震动反馈",
-                checked = settings.hapticFeedback,
-                onCheckedChange = { enabled ->
-                    if (enabled) testHaptics.tap()
-                    onSetHapticFeedback(enabled)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f).padding(end = 12.dp)
+                ) {
+                    Text(
+                        text = "按键震动反馈",
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    OutlinedButton(
+                        onClick = { testHaptics.tap() },
+                        modifier = Modifier.height(30.dp),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 2.dp)
+                    ) {
+                        Text("测试", style = MaterialTheme.typography.labelSmall)
+                    }
                 }
-            )
+                Switch(
+                    checked = settings.hapticFeedback,
+                    onCheckedChange = { enabled ->
+                        if (enabled) testHaptics.tap()
+                        onSetHapticFeedback(enabled)
+                    }
+                )
+            }
         }
     }
 }
@@ -1122,6 +1170,219 @@ private fun BluetoothSummarySection(
                 Text("管理蓝牙配对与日志")
             }
         }
+    }
+}
+
+@Composable
+private fun McpServerSection(
+    enabled: Boolean,
+    port: Int,
+    mcpStatus: McpServerStatus,
+    cardColor: Color,
+    onSetEnabled: (Boolean) -> Unit,
+    onSetPort: (Int) -> Unit
+) {
+    val clipboard = LocalClipboardManager.current
+    var showPortDialog by remember { mutableStateOf(false) }
+    var copiedBanner by remember { mutableStateOf(false) }
+
+    Surface(
+        color = cardColor,
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(
+                width = 1.dp,
+                color = if (mcpStatus.isRunning) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                shape = MaterialTheme.shapes.medium
+            )
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Hub,
+                        contentDescription = null,
+                        tint = if (mcpStatus.isRunning) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Column {
+                        Text(
+                            text = "MCP 服务器 (AI 集成)",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = when {
+                                mcpStatus.lastError != null -> "错误：${mcpStatus.lastError}"
+                                mcpStatus.isRunning -> "运行中 · 端口 ${mcpStatus.port}"
+                                else -> "已关闭（开启后可供 AI 编辑脚本与控制）"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = when {
+                                mcpStatus.lastError != null -> MaterialTheme.colorScheme.error
+                                mcpStatus.isRunning -> MaterialTheme.colorScheme.primary
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                    }
+                }
+                Switch(
+                    checked = enabled,
+                    onCheckedChange = onSetEnabled,
+                    modifier = Modifier.testTag("mcp_server_switch")
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "监听端口：$port",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedButton(
+                    onClick = { showPortDialog = true },
+                    modifier = Modifier.height(34.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 2.dp)
+                ) {
+                    Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("修改端口", style = MaterialTheme.typography.labelSmall)
+                }
+            }
+
+            if (mcpStatus.isRunning && mcpStatus.endpointUrls.isNotEmpty()) {
+                val primaryUrl = mcpStatus.endpointUrls.first()
+                val sseUrl = primaryUrl.removeSuffix("/mcp") + "/sse"
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Streamable HTTP: $primaryUrl",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "SSE 兼容地址: $sseUrl",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    clipboard.setText(AnnotatedString(primaryUrl))
+                                    copiedBanner = true
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = if (copiedBanner) Icons.Filled.Check else Icons.Filled.ContentCopy,
+                                    contentDescription = "复制 MCP 地址",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            text = "可用工具：脚本增删改查与运行 (create_script / update_script / run_script)、发送按键与文本、快捷键与手柄预设管理",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            if (mcpStatus.recentLogs.isNotEmpty()) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "最近调用日志",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        mcpStatus.recentLogs.take(5).forEach { line ->
+                            Text(
+                                text = line,
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showPortDialog) {
+        var portDraft by remember(port) { mutableStateOf(port.toString()) }
+        AlertDialog(
+            onDismissRequest = { showPortDialog = false },
+            title = { Text("设置 MCP 监听端口") },
+            text = {
+                OutlinedTextField(
+                    value = portDraft,
+                    onValueChange = { txt -> portDraft = txt.filter { it.isDigit() } },
+                    label = { Text("端口 (1024 - 65535)") },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val parsed = portDraft.toIntOrNull()?.coerceIn(1024, 65535) ?: 8765
+                        onSetPort(parsed)
+                        showPortDialog = false
+                    }
+                ) {
+                    Text("确定")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPortDialog = false }) {
+                    Text("取消")
+                }
+            }
+        )
     }
 }
 

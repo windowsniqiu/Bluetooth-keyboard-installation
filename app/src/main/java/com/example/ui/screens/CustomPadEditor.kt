@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -28,6 +29,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
@@ -78,8 +80,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.example.data.CustomPadCodec
 import com.example.data.CustomPadEntity
 import com.example.data.PadColorTag
@@ -108,7 +108,7 @@ internal fun applyRequestedOrientation(activity: Activity?, orientation: PadOrie
 }
 
 @Composable
-internal fun CustomPadEditorOverlay(
+fun CustomPadEditorOverlay(
     initialPad: CustomPadEntity,
     hapticEnabled: Boolean,
     onDismiss: () -> Unit,
@@ -221,19 +221,12 @@ internal fun CustomPadEditorOverlay(
 
     val selectedControl = controls.firstOrNull { it.uid == selectedUid }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false
-        )
-    ) {
-        BackHandler(onBack = onDismiss)
+    BackHandler(onBack = onDismiss)
 
-        Surface(
-            modifier = Modifier.fillMaxSize(),
-            color = MaterialTheme.colorScheme.background
-        ) {
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background
+    ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -469,7 +462,13 @@ internal fun CustomPadEditorOverlay(
                 onDismissRequest = { showAddMenu = false },
                 title = { Text("添加游戏控件") },
                 text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 260.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         AddControlMenuRow(
                             icon = Icons.Filled.Keyboard,
                             title = "键盘按键 / 组合键",
@@ -567,7 +566,6 @@ internal fun CustomPadEditorOverlay(
                 onDismiss = { showPropertySheet = false }
             )
         }
-    }
 }
 
 @Composable

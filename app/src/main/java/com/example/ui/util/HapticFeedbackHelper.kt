@@ -1,7 +1,9 @@
 package com.example.ui.util
 
 import android.content.Context
+import android.media.AudioAttributes
 import android.os.Build
+import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -24,9 +26,14 @@ class HapticController(
     fun tap() {
         if (!enabledProvider()) return
         triggerVibration(
-            durationWithAmplitudeMs = 18L,
-            amplitude = 195,
-            durationFallbackMs = 25L,
+            durationWithAmplitudeMs = 28L,
+            amplitude = 240,
+            durationFallbackMs = 30L,
+            predefinedEffectId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                VibrationEffect.EFFECT_CLICK
+            } else {
+                -1
+            },
             viewFallbackConstant = HapticFeedbackConstants.KEYBOARD_TAP
         )
     }
@@ -34,9 +41,14 @@ class HapticController(
     fun longPress() {
         if (!enabledProvider()) return
         triggerVibration(
-            durationWithAmplitudeMs = 38L,
-            amplitude = 235,
-            durationFallbackMs = 42L,
+            durationWithAmplitudeMs = 45L,
+            amplitude = 255,
+            durationFallbackMs = 48L,
+            predefinedEffectId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                VibrationEffect.EFFECT_HEAVY_CLICK
+            } else {
+                -1
+            },
             viewFallbackConstant = HapticFeedbackConstants.LONG_PRESS
         )
     }
@@ -45,28 +57,72 @@ class HapticController(
         durationWithAmplitudeMs: Long,
         amplitude: Int,
         durationFallbackMs: Long,
+        predefinedEffectId: Int,
         viewFallbackConstant: Int
     ) {
         val vib = vibrator
         if (vib != null && vib.hasVibrator()) {
             try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    val effect = if (vib.hasAmplitudeControl()) {
-                        VibrationEffect.createOneShot(durationWithAmplitudeMs, amplitude)
-                    } else {
-                        VibrationEffect.createOneShot(durationFallbackMs, VibrationEffect.DEFAULT_AMPLITUDE)
-                    }
-                    vib.vibrate(effect)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    val effect = createBestEffect(
+                        vib = vib,
+                        durationWithAmplitudeMs = durationWithAmplitudeMs,
+                        amplitude = amplitude,
+                        durationFallbackMs = durationFallbackMs,
+                        predefinedEffectId = predefinedEffectId
+                    )
+                    val attrs = VibrationAttributes.Builder()
+                        .setUsage(VibrationAttributes.USAGE_TOUCH)
+                        .build()
+                    vib.vibrate(effect, attrs)
+                    return
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    val effect = createBestEffect(
+                        vib = vib,
+                        durationWithAmplitudeMs = durationWithAmplitudeMs,
+                        amplitude = amplitude,
+                        durationFallbackMs = durationFallbackMs,
+                        predefinedEffectId = predefinedEffectId
+                    )
+                    @Suppress("DEPRECATION")
+                    val audioAttrs = AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                    @Suppress("DEPRECATION")
+                    vib.vibrate(effect, audioAttrs)
+                    return
                 } else {
                     @Suppress("DEPRECATION")
                     vib.vibrate(durationFallbackMs)
+                    return
                 }
-                return
             } catch (_: Exception) {
-                // Fall through to View haptic feedback if Vibrator throws on restricted ROMs
             }
         }
-        view.performHapticFeedback(viewFallbackConstant)
+        view.performHapticFeedback(
+            viewFallbackConstant,
+            HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING
+        )
+    }
+
+    private fun createBestEffect(
+        vib: Vibrator,
+        durationWithAmplitudeMs: Long,
+        amplitude: Int,
+        durationFallbackMs: Long,
+        predefinedEffectId: Int
+    ): VibrationEffect {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && predefinedEffectId >= 0) {
+            if (vib.areAllEffectsSupported(predefinedEffectId) == Vibrator.VIBRATION_EFFECT_SUPPORT_YES) {
+                return VibrationEffect.createPredefined(predefinedEffectId)
+            }
+        }
+        return if (vib.hasAmplitudeControl()) {
+            VibrationEffect.createOneShot(durationWithAmplitudeMs, amplitude)
+        } else {
+            VibrationEffect.createOneShot(durationFallbackMs, VibrationEffect.DEFAULT_AMPLITUDE)
+        }
     }
 }
 

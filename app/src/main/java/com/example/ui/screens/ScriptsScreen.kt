@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -19,9 +22,13 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -32,11 +39,14 @@ import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -54,22 +64,30 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -78,9 +96,11 @@ import com.example.data.MacroScriptEntity
 import com.example.data.MacroScriptWithSteps
 import com.example.data.MacroStepEntity
 import com.example.data.MacroStepType
+import com.example.data.ScriptCodec
 import com.example.hid.HidKeyCodes
 import com.example.hid.KeyCategory
 import com.example.viewmodel.MacroExecutionState
+import kotlinx.coroutines.launch
 
 @Composable
 fun ScriptsScreen(
@@ -93,12 +113,77 @@ fun ScriptsScreen(
     onDeleteScript: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val gridState = rememberLazyGridState()
+
     var editingTarget by remember { mutableStateOf<MacroScriptWithSteps?>(null) }
     var isCreatingNew by remember { mutableStateOf(false) }
+    var exportPreviewTitle by remember { mutableStateOf<String?>(null) }
+    var exportPreviewJson by remember { mutableStateOf("") }
+    var exportDefaultFileName by remember { mutableStateOf("bluedeck_scripts.json") }
+
+    val createDocumentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            val ok = try {
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(exportPreviewJson.toByteArray(Charsets.UTF_8))
+                }
+                true
+            } catch (_: Exception) {
+                false
+            }
+            scope.launch {
+                snackbarHostState.showSnackbar(if (ok) "脚本导出成功" else "导出文件失败")
+            }
+        }
+    }
+
+    val openDocumentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            val imported = try {
+                val raw = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
+                ScriptCodec.decodeScripts(raw)
+            } catch (_: Exception) {
+                emptyList()
+            }
+            imported.forEach { (script, steps) ->
+                onSaveScript(script, steps)
+            }
+            scope.launch {
+                snackbarHostState.showSnackbar(
+                    if (imported.isNotEmpty()) "成功导入 ${imported.size} 个脚本"
+                    else "未能识别脚本文件格式"
+                )
+            }
+        }
+    }
+
+    LaunchedEffect(executionState.isRunning, executionState.scriptId) {
+        if (executionState.isRunning) {
+            val idx = scripts.indexOfFirst { it.script.id == executionState.scriptId }
+            if (idx >= 0) {
+                gridState.animateScrollToItem(idx)
+            }
+        }
+    }
+
+    fun openExportDialog(title: String, fileName: String, json: String) {
+        exportPreviewTitle = title
+        exportDefaultFileName = fileName
+        exportPreviewJson = json
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = Color.Transparent,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButton = {
             FloatingActionButton(
                 onClick = {
@@ -128,6 +213,41 @@ fun ScriptsScreen(
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedButton(
+                    onClick = { openDocumentLauncher.launch(arrayOf("application/json", "text/*")) },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier
+                        .heightIn(min = 38.dp)
+                        .testTag("import_scripts_button")
+                ) {
+                    Icon(Icons.Filled.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("导入脚本", style = MaterialTheme.typography.labelMedium)
+                }
+                OutlinedButton(
+                    onClick = {
+                        openExportDialog(
+                            title = "导出全部脚本 (${scripts.size})",
+                            fileName = "bluedeck_scripts_${scripts.size}.json",
+                            json = ScriptCodec.encodeList(scripts)
+                        )
+                    },
+                    enabled = scripts.isNotEmpty(),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier
+                        .heightIn(min = 38.dp)
+                        .testTag("export_all_scripts_button")
+                ) {
+                    Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("导出全部", style = MaterialTheme.typography.labelMedium)
+                }
+            }
             AnimatedVisibility(visible = executionState.isRunning) {
                 Surface(
                     color = MaterialTheme.colorScheme.surface,
@@ -212,6 +332,7 @@ fun ScriptsScreen(
                 }
             } else {
                 LazyVerticalGrid(
+                    state = gridState,
                     columns = GridCells.Adaptive(minSize = 310.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -230,6 +351,14 @@ fun ScriptsScreen(
                                 editingTarget = item
                             },
                             onDuplicate = { onDuplicateScript(item) },
+                            onExport = {
+                                val safeName = item.script.name.replace(Regex("[^a-zA-Z0-9\\u4e00-\\u9fa5_-]"), "_")
+                                openExportDialog(
+                                    title = "导出脚本：${item.script.name}",
+                                    fileName = "${safeName.ifBlank { "script" }}.json",
+                                    json = ScriptCodec.encodeSingle(item)
+                                )
+                            },
                             onDelete = { onDeleteScript(item.script.id) }
                         )
                     }
@@ -249,6 +378,81 @@ fun ScriptsScreen(
             }
         )
     }
+
+    exportPreviewTitle?.let { title ->
+        AlertDialog(
+            onDismissRequest = { exportPreviewTitle = null },
+            title = { Text(title) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 220.dp)
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp))
+                    ) {
+                        Text(
+                            text = exportPreviewJson,
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                            modifier = Modifier
+                                .verticalScroll(rememberScrollState())
+                                .padding(10.dp)
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                clipboard.setText(AnnotatedString(exportPreviewJson))
+                                scope.launch {
+                                    snackbarHostState.showSnackbar("已复制脚本 JSON")
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("复制", style = MaterialTheme.typography.labelMedium)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_SUBJECT, title)
+                                    putExtra(Intent.EXTRA_TEXT, exportPreviewJson)
+                                }
+                                context.startActivity(Intent.createChooser(sendIntent, title))
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("分享", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        createDocumentLauncher.launch(exportDefaultFileName)
+                    },
+                    modifier = Modifier.testTag("export_save_file_button")
+                ) {
+                    Text("保存文件")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { exportPreviewTitle = null }) {
+                    Text("关闭")
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -260,13 +464,21 @@ private fun MacroScriptCard(
     onStop: () -> Unit,
     onEdit: () -> Unit,
     onDuplicate: () -> Unit,
+    onExport: () -> Unit,
     onDelete: () -> Unit
 ) {
     val steps = item.orderedSteps
+    val stepRowState = rememberLazyListState()
     val loopLabel = when (item.script.repeatCount) {
         0 -> "无限循环"
         1 -> "单次"
         else -> "${item.script.repeatCount}次"
+    }
+
+    LaunchedEffect(isRunning, activeStepIndex) {
+        if (isRunning && activeStepIndex in steps.indices) {
+            stepRowState.animateScrollToItem(index = activeStepIndex, scrollOffset = -80)
+        }
     }
 
     Surface(
@@ -275,7 +487,7 @@ private fun MacroScriptCard(
         modifier = Modifier
             .fillMaxWidth()
             .border(
-                width = 1.dp,
+                width = if (isRunning) 1.5.dp else 1.dp,
                 color = if (isRunning) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
                 shape = MaterialTheme.shapes.medium
             )
@@ -316,14 +528,13 @@ private fun MacroScriptCard(
             }
 
             if (steps.isNotEmpty()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                LazyRow(
+                    state = stepRowState,
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    steps.forEachIndexed { idx, step ->
+                    itemsIndexed(steps) { idx, step ->
                         val isStepActive = isRunning && idx == activeStepIndex
                         Surface(
                             color = if (isStepActive) {
@@ -333,19 +544,21 @@ private fun MacroScriptCard(
                             },
                             shape = RoundedCornerShape(4.dp),
                             modifier = Modifier.border(
-                                1.dp,
-                                MaterialTheme.colorScheme.outlineVariant,
-                                RoundedCornerShape(4.dp)
+                                width = if (isStepActive) 1.5.dp else 1.dp,
+                                color = if (isStepActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                shape = RoundedCornerShape(4.dp)
                             )
                         ) {
                             Text(
                                 text = "${idx + 1}. ${step.label}",
                                 style = MaterialTheme.typography.labelSmall,
+                                fontWeight = if (isStepActive) FontWeight.Bold else FontWeight.Normal,
                                 color = if (isStepActive) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
                             )
                         }
                         if (idx < steps.lastIndex) {
+                            Spacer(Modifier.width(4.dp))
                             Text(
                                 text = "→",
                                 style = MaterialTheme.typography.labelSmall,
@@ -361,7 +574,7 @@ private fun MacroScriptCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
                     IconButton(
                         onClick = onEdit,
                         modifier = Modifier.testTag("edit_script_${item.script.id}")
@@ -373,6 +586,12 @@ private fun MacroScriptCard(
                         modifier = Modifier.testTag("duplicate_script_${item.script.id}")
                     ) {
                         Icon(Icons.Filled.ContentCopy, contentDescription = "复制脚本", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    IconButton(
+                        onClick = onExport,
+                        modifier = Modifier.testTag("export_script_${item.script.id}")
+                    ) {
+                        Icon(Icons.Filled.Download, contentDescription = "导出脚本", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     IconButton(
                         onClick = onDelete,

@@ -70,6 +70,8 @@ import com.example.data.BackgroundMediaType
 import com.example.ui.components.BluetoothConnectionSheet
 import com.example.ui.components.CustomBackgroundLayer
 import com.example.ui.components.HidStatusTopBar
+import com.example.ui.screens.CustomPadEditorOverlay
+import com.example.ui.screens.CustomPadPlayOverlay
 import com.example.ui.screens.CustomPadScreen
 import com.example.ui.screens.KeyboardScreen
 import com.example.ui.screens.ScriptsScreen
@@ -160,6 +162,9 @@ fun BlueDeckApp(viewModel: MainViewModel) {
     val macroExecution by viewModel.macroExecution.collectAsStateWithLifecycle()
     val customPads by viewModel.customPads.collectAsStateWithLifecycle()
     val selectedCustomPadId by viewModel.selectedCustomPadId.collectAsStateWithLifecycle()
+    val editingCustomPad by viewModel.editingCustomPad.collectAsStateWithLifecycle()
+    val playingCustomPad by viewModel.playingCustomPad.collectAsStateWithLifecycle()
+    val mcpStatus by viewModel.mcpStatus.collectAsStateWithLifecycle()
 
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
@@ -359,20 +364,18 @@ fun BlueDeckApp(viewModel: MainViewModel) {
                             CustomPadScreen(
                                 pads = customPads,
                                 selectedPadId = selectedCustomPadId,
-                                hapticEnabled = touchpadSettings.hapticFeedback,
                                 hasCustomBackground = hasBackground,
                                 onSelectPad = viewModel::selectCustomPad,
-                                onSavePad = viewModel::saveCustomPad,
-                                onDeletePad = viewModel::deleteCustomPad,
-                                onUpdateGamepadKeyboard = viewModel::updateGamepadKeyboardState,
-                                onUpdateGamepadMouse = viewModel::updateGamepadMouseState,
-                                onReleaseAllGamepad = viewModel::releaseAllGamepadInput
+                                onOpenEditor = viewModel::openCustomPadEditor,
+                                onLaunchPad = viewModel::launchCustomPad,
+                                onDeletePad = viewModel::deleteCustomPad
                             )
                         }
                         composable(DeckDestination.SETTINGS.route) {
                             SettingsScreen(
                                 settings = touchpadSettings,
                                 hidState = hidState,
+                                mcpStatus = mcpStatus,
                                 onSetThemeMode = viewModel::setThemeMode,
                                 onSetThemeColor = viewModel::setThemeColor,
                                 onSetCustomThemeColor = viewModel::setCustomThemeColor,
@@ -386,6 +389,8 @@ fun BlueDeckApp(viewModel: MainViewModel) {
                                 onSetNaturalScroll = viewModel::setNaturalScroll,
                                 onSetTapToClick = viewModel::setTapToClick,
                                 onSetHapticFeedback = viewModel::setHapticFeedback,
+                                onSetMcpServerEnabled = viewModel::setMcpServerEnabled,
+                                onSetMcpServerPort = viewModel::setMcpServerPort,
                                 onOpenBluetoothSheet = {
                                     viewModel.refreshBluetooth()
                                     showBluetoothSheet = true
@@ -396,6 +401,29 @@ fun BlueDeckApp(viewModel: MainViewModel) {
                     }
                 }
             }
+        }
+
+        val activeEditorPad = editingCustomPad
+        val activePlayPad = playingCustomPad
+        if (activePlayPad != null) {
+            CustomPadPlayOverlay(
+                pad = activePlayPad,
+                hapticEnabled = touchpadSettings.hapticFeedback,
+                onUpdateKeyboard = viewModel::updateGamepadKeyboardState,
+                onUpdateMouse = viewModel::updateGamepadMouseState,
+                onReleaseAll = viewModel::releaseAllGamepadInput,
+                onExit = viewModel::exitCustomPadPlay
+            )
+        } else if (activeEditorPad != null) {
+            CustomPadEditorOverlay(
+                initialPad = activeEditorPad,
+                hapticEnabled = touchpadSettings.hapticFeedback,
+                onDismiss = viewModel::closeCustomPadEditor,
+                onSave = { saved ->
+                    viewModel.saveCustomPad(saved)
+                    viewModel.closeCustomPadEditor()
+                }
+            )
         }
     }
 

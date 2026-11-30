@@ -3,11 +3,9 @@ package com.example.ui.screens
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -26,9 +24,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -68,8 +66,12 @@ fun TouchpadScreen(
     val gestureScope = rememberCoroutineScope()
     var activeTouchPoint by remember { mutableStateOf<Offset?>(null) }
     var isDragLocked by remember { mutableStateOf(false) }
+    var physicalHeldButtons by remember { mutableIntStateOf(0) }
 
     val latestSettings by rememberUpdatedState(settings)
+    val effectiveButtons = physicalHeldButtons or (if (isDragLocked) HidKeyCodes.MOUSE_LEFT else 0)
+    val latestEffectiveButtons by rememberUpdatedState(effectiveButtons)
+    val latestPhysicalHeldButtons by rememberUpdatedState(physicalHeldButtons)
 
     fun hapticTap() {
         haptics.tap()
@@ -77,6 +79,20 @@ fun TouchpadScreen(
 
     fun hapticLongPress() {
         haptics.longPress()
+    }
+
+    fun updatePhysicalButton(mask: Int, pressed: Boolean) {
+        val next = if (pressed) {
+            if ((physicalHeldButtons and mask) == 0) hapticTap()
+            physicalHeldButtons or mask
+        } else {
+            physicalHeldButtons and mask.inv()
+        }
+        if (next != physicalHeldButtons) {
+            physicalHeldButtons = next
+            val combined = next or (if (isDragLocked) HidKeyCodes.MOUSE_LEFT else 0)
+            onButtonsStateChange(combined)
+        }
     }
 
     BoxWithConstraints(
@@ -106,10 +122,8 @@ fun TouchpadScreen(
                     ) {
                         MousePhysicalButton(
                             label = "左键",
-                            onClick = {
-                                hapticTap()
-                                onClickButton(HidKeyCodes.MOUSE_LEFT)
-                            },
+                            isHeld = (physicalHeldButtons and HidKeyCodes.MOUSE_LEFT) != 0,
+                            onPressChanged = { pressed -> updatePhysicalButton(HidKeyCodes.MOUSE_LEFT, pressed) },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .weight(1.3f)
@@ -117,10 +131,8 @@ fun TouchpadScreen(
                         )
                         MousePhysicalButton(
                             label = "中键",
-                            onClick = {
-                                hapticTap()
-                                onClickButton(HidKeyCodes.MOUSE_MIDDLE)
-                            },
+                            isHeld = (physicalHeldButtons and HidKeyCodes.MOUSE_MIDDLE) != 0,
+                            onPressChanged = { pressed -> updatePhysicalButton(HidKeyCodes.MOUSE_MIDDLE, pressed) },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .weight(0.8f)
@@ -128,10 +140,8 @@ fun TouchpadScreen(
                         )
                         MousePhysicalButton(
                             label = "右键",
-                            onClick = {
-                                hapticTap()
-                                onClickButton(HidKeyCodes.MOUSE_RIGHT)
-                            },
+                            isHeld = (physicalHeldButtons and HidKeyCodes.MOUSE_RIGHT) != 0,
+                            onPressChanged = { pressed -> updatePhysicalButton(HidKeyCodes.MOUSE_RIGHT, pressed) },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .weight(1.3f)
@@ -178,14 +188,14 @@ fun TouchpadScreen(
 
                                 activeTouchPoint = firstDown.position
 
-                                if (isDoubleTapHold) {
+                                if (isDoubleTapHold && latestPhysicalHeldButtons == 0) {
                                     isDragLocked = true
-                                    onButtonsStateChange(HidKeyCodes.MOUSE_LEFT)
+                                    onButtonsStateChange(latestPhysicalHeldButtons or HidKeyCodes.MOUSE_LEFT)
                                     hapticTap()
-                                } else {
+                                } else if (latestPhysicalHeldButtons == 0) {
                                     longPressJob = gestureScope.launch {
                                         delay(450L)
-                                        if (maxPointers == 1 && totalMovement < 14f && !isDragLocked) {
+                                        if (maxPointers == 1 && totalMovement < 14f && !isDragLocked && latestPhysicalHeldButtons == 0) {
                                             longPressTriggered = true
                                             hapticLongPress()
                                             onClickButton(HidKeyCodes.MOUSE_RIGHT)
@@ -228,7 +238,7 @@ fun TouchpadScreen(
                                                             onMovePointer(
                                                                 sendX,
                                                                 sendY,
-                                                                if (isDragLocked) HidKeyCodes.MOUSE_LEFT else 0
+                                                                latestEffectiveButtons
                                                             )
                                                         }
                                                     }
@@ -268,8 +278,8 @@ fun TouchpadScreen(
                                     lastTapTime = 0L
                                 } else if (isDragLocked) {
                                     isDragLocked = false
-                                    onButtonsStateChange(0)
-                                } else if (totalMovement < 14f) {
+                                    onButtonsStateChange(latestPhysicalHeldButtons)
+                                } else if (totalMovement < 14f && latestPhysicalHeldButtons == 0) {
                                     if (maxPointers == 1 && latestSettings.tapToClick) {
                                         hapticTap()
                                         onClickButton(HidKeyCodes.MOUSE_LEFT)
@@ -341,10 +351,8 @@ fun TouchpadScreen(
                 ) {
                     MousePhysicalButton(
                         label = "左键",
-                        onClick = {
-                            hapticTap()
-                            onClickButton(HidKeyCodes.MOUSE_LEFT)
-                        },
+                        isHeld = (physicalHeldButtons and HidKeyCodes.MOUSE_LEFT) != 0,
+                        onPressChanged = { pressed -> updatePhysicalButton(HidKeyCodes.MOUSE_LEFT, pressed) },
                         modifier = Modifier
                             .weight(1.4f)
                             .height(btnHeight)
@@ -352,10 +360,8 @@ fun TouchpadScreen(
                     )
                     MousePhysicalButton(
                         label = "中键",
-                        onClick = {
-                            hapticTap()
-                            onClickButton(HidKeyCodes.MOUSE_MIDDLE)
-                        },
+                        isHeld = (physicalHeldButtons and HidKeyCodes.MOUSE_MIDDLE) != 0,
+                        onPressChanged = { pressed -> updatePhysicalButton(HidKeyCodes.MOUSE_MIDDLE, pressed) },
                         modifier = Modifier
                             .weight(0.8f)
                             .height(btnHeight)
@@ -363,10 +369,8 @@ fun TouchpadScreen(
                     )
                     MousePhysicalButton(
                         label = "右键",
-                        onClick = {
-                            hapticTap()
-                            onClickButton(HidKeyCodes.MOUSE_RIGHT)
-                        },
+                        isHeld = (physicalHeldButtons and HidKeyCodes.MOUSE_RIGHT) != 0,
+                        onPressChanged = { pressed -> updatePhysicalButton(HidKeyCodes.MOUSE_RIGHT, pressed) },
                         modifier = Modifier
                             .weight(1.4f)
                             .height(btnHeight)
@@ -381,29 +385,45 @@ fun TouchpadScreen(
 @Composable
 private fun MousePhysicalButton(
     label: String,
-    onClick: () -> Unit,
+    isHeld: Boolean,
+    onPressChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val shape = RoundedCornerShape(8.dp)
-    val interactionSource = remember { MutableInteractionSource() }
+    val latestOnPressChanged by rememberUpdatedState(onPressChanged)
     Surface(
         shape = shape,
-        color = MaterialTheme.colorScheme.surface,
+        color = if (isHeld) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
         modifier = modifier
             .clip(shape)
-            .border(1.dp, MaterialTheme.colorScheme.outline, shape)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = ripple(),
-                onClick = onClick
+            .border(
+                width = if (isHeld) 1.5.dp else 1.dp,
+                color = if (isHeld) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                shape = shape
             )
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    down.consume()
+                    latestOnPressChanged(true)
+                    try {
+                        do {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id }
+                            change?.consume()
+                        } while (change != null && change.pressed)
+                    } finally {
+                        latestOnPressChanged(false)
+                    }
+                }
+            }
     ) {
         Box(contentAlignment = Alignment.Center) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface
+                color = if (isHeld) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
             )
         }
     }

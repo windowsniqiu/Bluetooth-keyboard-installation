@@ -17,11 +17,15 @@ import com.example.data.MacroScriptWithSteps
 import com.example.data.MacroStepEntity
 import com.example.data.MacroStepType
 import com.example.data.PreferencesRepository
+import com.example.data.ScriptCodec
 import com.example.data.ShortcutEntity
 import com.example.data.TouchpadSettings
 import com.example.hid.BluetoothHidController
 import com.example.hid.HidConnectionState
 import com.example.hid.HidKeyCodes
+import com.example.mcp.LocalMcpServer
+import com.example.mcp.McpActionBridge
+import com.example.mcp.McpServerStatus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -29,9 +33,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
 
 enum class KeyboardLayoutMode(val title: String) {
     QWERTY("主键盘"),
@@ -100,6 +109,12 @@ class MainViewModel(
     private val _selectedCustomPadId = MutableStateFlow(0L)
     val selectedCustomPadId: StateFlow<Long> = _selectedCustomPadId.asStateFlow()
 
+    private val _editingCustomPad = MutableStateFlow<CustomPadEntity?>(null)
+    val editingCustomPad: StateFlow<CustomPadEntity?> = _editingCustomPad.asStateFlow()
+
+    private val _playingCustomPad = MutableStateFlow<CustomPadEntity?>(null)
+    val playingCustomPad: StateFlow<CustomPadEntity?> = _playingCustomPad.asStateFlow()
+
     private val _keyboardState = MutableStateFlow(KeyboardUiState())
     val keyboardState: StateFlow<KeyboardUiState> = _keyboardState.asStateFlow()
 
@@ -109,9 +124,214 @@ class MainViewModel(
     private var macroJob: Job? = null
     private var textJob: Job? = null
 
+    private val mcpBridge = object : McpActionBridge {
+        override suspend fun getStatusJson(): JSONObject {
+            val hid = hidState.value
+            val currentScripts = repository.macroScripts.first()
+            val currentShortcuts = repository.shortcuts.first()
+            val currentPads = repository.customPads.first()
+            return JSONObject().apply {
+                put("bluetoothEnabled", hid.bluetoothEnabled)
+                put("hasPermissions", hid.hasPermissions)
+                put("connectionStatus", hid.connectionStatus.name)
+                put("connectedHostName", hid.connectedHostName ?: JSONObject.NULL)
+                put("scriptCount", currentScripts.size)
+                put("shortcutCount", currentShortcuts.size)
+                put("customPadCount", currentPads.size)
+                put("isMacroRunning", _macroExecution.value.isRunning)
+            }
+        }
+
+        override suspend fun listScriptsJson(): JSONArray {
+            val list = repository.macroScripts.first()
+            return JSONArray().apply {
+                list.forEach { put(ScriptCodec.scriptToJson(it)) }
+            }
+        }
+
+        override suspend fun getScriptJson(scriptId: Long): JSONObject? {
+            val found = repository.macroScripts.first().firstOrNull { it.script.id == scriptId } ?: return null
+            return ScriptCodec.scriptToJson(found)
+        }
+
+        override suspend fun saveScript(
+            id: Long?,
+            name: String,
+            description: String,
+            repeatCount: Int,
+            defaultStepDelayMs: Int,
+            steps: List<MacroStepEntity>
+        ): Long {
+            val existing = id?.let { targetId ->
+                repository.macroScripts.first().firstOrNull { it.script.id == targetId }?.script
+            }
+            val entity = if (existing != null) {
+                existing.copy(
+                    name = name,
+                    description = description,
+                    repeatCount = repeatCount,
+                    defaultStepDelayMs = defaultStepDelayMs
+                )
+            } else {
+                MacroScriptEntity(
+                    name = name,
+                    description = description,
+                    repeatCount = repeatCount,
+                    defaultStepDelayMs = defaultStepDelayMs
+                )
+            }
+            return repository.saveScript(entity, steps)
+        }
+
+        override suspend fun deleteScript(scriptId: Long): Boolean {
+            val exists = repository.macroScripts.first().any { it.script.id == scriptId }
+            if (!exists) return false
+            if (_macroExecution.value.isRunning && _macroExecution.value.scriptId == scriptId) {
+                stopScript()
+            }
+            repository.deleteScript(scriptId)
+            return true
+        }
+
+        override suspend fun runScript(scriptId: Long): Boolean {
+            val target = repository.macroScripts.first().firstOrNull { it.script.id == scriptId } ?: return false
+            if (target.orderedSteps.isEmpty()) return false
+            this@MainViewModel.runScript(target)
+            return true
+        }
+
+        override suspend fun stopScript() {
+            this@MainViewModel.stopScript()
+        }
+
+        override suspend fun listShortcutsJson(): JSONArray {
+            val items = repository.shortcuts.first()
+            return JSONArray().apply {
+                items.forEach { sc ->
+                    put(
+                        JSONObject().apply {
+                            put("id", sc.id)
+                            put("name", sc.name)
+                            put("category", sc.category)
+                            put("modifierMask", sc.modifierMask)
+                            put("hidKeyCode", sc.hidKeyCode)
+                            put("consumerCode", sc.consumerCode)
+                            put("label", HidKeyCodes.formatShortcutLabel(sc.modifierMask, sc.hidKeyCode, sc.consumerCode))
+                            put("colorTag", sc.colorTag)
+                        }
+                    )
+                }
+            }
+        }
+
+        override suspend fun saveShortcut(
+            id: Long?,
+            name: String,
+            category: String,
+            modifierMask: Int,
+            hidKeyCode: Int,
+            consumerCode: Int,
+            colorTag: String
+        ): Long {
+            val entity = ShortcutEntity(
+                id = id ?: 0L,
+                name = name,
+                category = category,
+                modifierMask = modifierMask,
+                hidKeyCode = hidKeyCode,
+                consumerCode = consumerCode,
+                colorTag = colorTag
+            )
+            return repository.saveShortcut(entity)
+        }
+
+        override suspend fun triggerShortcut(shortcutId: Long): Boolean {
+            val target = repository.shortcuts.first().firstOrNull { it.id == shortcutId } ?: return false
+            this@MainViewModel.triggerShortcut(target)
+            return true
+        }
+
+        override suspend fun sendKeys(modifierMask: Int, hidKeyCode: Int, consumerCode: Int, holdMs: Long) {
+            if (consumerCode > 0) {
+                hidController.sendConsumerKey(consumerCode, holdMs = holdMs)
+            } else {
+                hidController.tapKey(
+                    modifierMask = modifierMask,
+                    keyCode = hidKeyCode,
+                    holdMs = holdMs,
+                    labelHint = HidKeyCodes.formatShortcutLabel(modifierMask, hidKeyCode)
+                )
+            }
+        }
+
+        override suspend fun typeText(text: String, charDelayMs: Long) {
+            hidController.sendTextSequential(text, charDelayMs = charDelayMs)
+        }
+
+        override suspend fun releaseAllKeys() {
+            this@MainViewModel.releaseAllKeys()
+        }
+
+        override suspend fun listCustomPadsJson(): JSONArray {
+            val list = repository.customPads.first()
+            return JSONArray().apply {
+                list.forEach { pad ->
+                    put(
+                        JSONObject().apply {
+                            put("id", pad.id)
+                            put("name", pad.name)
+                            put("orientationMode", pad.orientationMode)
+                            put("controlsJson", pad.controlsJson)
+                        }
+                    )
+                }
+            }
+        }
+
+        override suspend fun saveCustomPad(
+            id: Long?,
+            name: String,
+            orientationMode: String,
+            controlsJson: String
+        ): Long {
+            val existing = id?.let { targetId ->
+                repository.customPads.first().firstOrNull { it.id == targetId }
+            }
+            val entity = if (existing != null) {
+                existing.copy(
+                    name = name,
+                    orientationMode = orientationMode,
+                    controlsJson = controlsJson
+                )
+            } else {
+                CustomPadEntity(
+                    name = name,
+                    orientationMode = orientationMode,
+                    controlsJson = controlsJson
+                )
+            }
+            return repository.saveCustomPad(entity)
+        }
+    }
+
+    private val mcpServer = LocalMcpServer(mcpBridge)
+    val mcpStatus: StateFlow<McpServerStatus> = mcpServer.status
+
     init {
         viewModelScope.launch {
             repository.ensureSeededIfFirstLaunch()
+        }
+        viewModelScope.launch {
+            repository.preferencesRepository.settingsFlow
+                .map { it.mcpServerEnabled to it.mcpServerPort }
+                .distinctUntilChanged()
+                .collect { (enabled, port) ->
+                    if (enabled) {
+                        mcpServer.start(port)
+                    } else {
+                        mcpServer.stop()
+                    }
+                }
         }
         hidController.registerHidApp()
     }
@@ -322,6 +542,14 @@ class MainViewModel(
         viewModelScope.launch { repository.preferencesRepository.updateBackgroundBlur(blurDp) }
     }
 
+    fun setMcpServerEnabled(enabled: Boolean) {
+        viewModelScope.launch { repository.preferencesRepository.setMcpServerEnabled(enabled) }
+    }
+
+    fun setMcpServerPort(port: Int) {
+        viewModelScope.launch { repository.preferencesRepository.setMcpServerPort(port) }
+    }
+
     // ==================== Custom Shortcuts ====================
 
     fun triggerShortcut(shortcut: ShortcutEntity) {
@@ -455,6 +683,22 @@ class MainViewModel(
         _selectedCustomPadId.value = id
     }
 
+    fun openCustomPadEditor(pad: CustomPadEntity) {
+        _editingCustomPad.value = pad
+    }
+
+    fun closeCustomPadEditor() {
+        _editingCustomPad.value = null
+    }
+
+    fun launchCustomPad(pad: CustomPadEntity) {
+        _playingCustomPad.value = pad
+    }
+
+    fun exitCustomPadPlay() {
+        _playingCustomPad.value = null
+    }
+
     fun saveCustomPad(pad: CustomPadEntity) {
         viewModelScope.launch {
             val savedId = repository.saveCustomPad(pad)
@@ -485,6 +729,7 @@ class MainViewModel(
 
     override fun onCleared() {
         super.onCleared()
+        mcpServer.stop()
         macroJob?.cancel()
         textJob?.cancel()
         hidController.release()

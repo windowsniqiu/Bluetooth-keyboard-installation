@@ -1,7 +1,12 @@
 package com.example.ui.screens
 
 import android.content.pm.ActivityInfo
+import android.os.Build
+import android.view.WindowManager
 import androidx.activity.compose.BackHandler
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -19,7 +24,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -49,14 +53,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.example.data.CustomPadCodec
 import com.example.data.CustomPadEntity
 import com.example.data.PadControlSpec
@@ -70,7 +73,7 @@ import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 @Composable
-internal fun CustomPadPlayOverlay(
+fun CustomPadPlayOverlay(
     pad: CustomPadEntity,
     hapticEnabled: Boolean,
     onUpdateKeyboard: (Int, IntArray, String?) -> Unit,
@@ -79,6 +82,7 @@ internal fun CustomPadPlayOverlay(
     onExit: () -> Unit
 ) {
     val context = LocalContext.current
+    val view = LocalView.current
     val activity = remember(context) { context.findHostActivity() }
     val haptics = rememberHapticController(hapticEnabled)
     val controls = remember(pad.controlsJson) { CustomPadCodec.decodeControls(pad.controlsJson) }
@@ -140,35 +144,51 @@ internal fun CustomPadPlayOverlay(
         latestOnReleaseAll()
     }
 
-    DisposableEffect(activity, pad.orientationMode) {
+    DisposableEffect(activity, view, pad.orientationMode) {
         val originalOrientation = activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        val window = activity?.window
+        val prevCutoutMode = if (window != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes.layoutInDisplayCutoutMode
+        } else {
+            0
+        }
         applyRequestedOrientation(activity, PadOrientation.fromRaw(pad.orientationMode))
+        if (window != null) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val lp = window.attributes
+                lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                window.attributes = lp
+            }
+            val controller = WindowCompat.getInsetsController(window, view)
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        }
         onDispose {
             clearAllInputs()
+            if (window != null) {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    val lp = window.attributes
+                    lp.layoutInDisplayCutoutMode = prevCutoutMode
+                    window.attributes = lp
+                }
+                WindowCompat.getInsetsController(window, view).show(WindowInsetsCompat.Type.systemBars())
+            }
             activity?.requestedOrientation = originalOrientation
         }
     }
 
-    Dialog(
-        onDismissRequest = {
-            clearAllInputs()
-            onExit()
-        },
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false
-        )
-    ) {
-        BackHandler {
-            clearAllInputs()
-            onExit()
-        }
+    BackHandler {
+        clearAllInputs()
+        onExit()
+    }
 
-        Surface(
-            modifier = Modifier.fillMaxSize(),
-            color = MaterialTheme.colorScheme.background
-        ) {
-            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background
+    ) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                 val canvasW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
                 val canvasH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
 
@@ -270,12 +290,11 @@ internal fun CustomPadPlayOverlay(
                 }
 
                 Surface(
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.82f),
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier
                         .align(Alignment.TopCenter)
-                        .statusBarsPadding()
-                        .padding(top = 6.dp, start = 12.dp, end = 12.dp)
+                        .padding(top = 8.dp, start = 12.dp, end = 12.dp)
                         .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
                 ) {
                     Row(
@@ -321,7 +340,6 @@ internal fun CustomPadPlayOverlay(
                 }
             }
         }
-    }
 }
 
 @Composable

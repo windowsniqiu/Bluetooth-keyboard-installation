@@ -97,7 +97,9 @@ data class TouchpadSettings(
     val landscapeBackgroundPath: String = "",
     val landscapeBackgroundType: BackgroundMediaType = BackgroundMediaType.NONE,
     val backgroundOpacity: Float = 0.55f,
-    val backgroundBlur: Float = 0f
+    val backgroundBlur: Float = 0f,
+    val mcpServerEnabled: Boolean = false,
+    val mcpServerPort: Int = 8765
 ) {
     fun resolveBackground(isLandscape: Boolean): ActiveBackgroundMedia {
         val (path, type) = when (backgroundOrientationMode) {
@@ -138,6 +140,8 @@ class PreferencesRepository(context: Context) {
         val BG_LANDSCAPE_TYPE = stringPreferencesKey("bg_landscape_type")
         val BG_OPACITY = floatPreferencesKey("bg_opacity")
         val BG_BLUR = floatPreferencesKey("bg_blur")
+        val MCP_SERVER_ENABLED = booleanPreferencesKey("mcp_server_enabled")
+        val MCP_SERVER_PORT = intPreferencesKey("mcp_server_port")
     }
 
     val settingsFlow: Flow<TouchpadSettings> = dataStore.data.map { prefs ->
@@ -159,7 +163,9 @@ class PreferencesRepository(context: Context) {
             landscapeBackgroundPath = prefs[Keys.BG_LANDSCAPE_PATH] ?: "",
             landscapeBackgroundType = BackgroundMediaType.fromName(prefs[Keys.BG_LANDSCAPE_TYPE]),
             backgroundOpacity = (prefs[Keys.BG_OPACITY] ?: 0.55f).coerceIn(0.05f, 1.0f),
-            backgroundBlur = (prefs[Keys.BG_BLUR] ?: 0f).coerceIn(0f, 25f)
+            backgroundBlur = (prefs[Keys.BG_BLUR] ?: 0f).coerceIn(0f, 25f),
+            mcpServerEnabled = prefs[Keys.MCP_SERVER_ENABLED] ?: false,
+            mcpServerPort = (prefs[Keys.MCP_SERVER_PORT] ?: 8765).coerceIn(1024, 65535)
         )
     }
 
@@ -227,6 +233,14 @@ class PreferencesRepository(context: Context) {
 
     suspend fun updateBackgroundBlur(blurDp: Float) {
         dataStore.edit { it[Keys.BG_BLUR] = blurDp.coerceIn(0f, 25f) }
+    }
+
+    suspend fun setMcpServerEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.MCP_SERVER_ENABLED] = enabled }
+    }
+
+    suspend fun setMcpServerPort(port: Int) {
+        dataStore.edit { it[Keys.MCP_SERVER_PORT] = port.coerceIn(1024, 65535) }
     }
 
     suspend fun saveBackgroundFromUri(slot: BackgroundSlot, uri: Uri): Boolean = withContext(Dispatchers.IO) {
