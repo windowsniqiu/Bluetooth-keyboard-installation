@@ -156,4 +156,70 @@ object CustomPadCodec {
         }
         return array.toString()
     }
+
+    fun padToJson(pad: CustomPadEntity): JSONObject {
+        val obj = JSONObject()
+        obj.put("id", pad.id)
+        obj.put("name", pad.name)
+        obj.put("orientationMode", PadOrientation.fromRaw(pad.orientationMode).raw)
+        val normalizedControls = encodeControls(decodeControls(pad.controlsJson))
+        obj.put("controls", JSONArray(normalizedControls))
+        return obj
+    }
+
+    fun encodeSinglePad(pad: CustomPadEntity): String {
+        return padToJson(pad).toString(2)
+    }
+
+    fun encodePadList(pads: List<CustomPadEntity>): String {
+        val root = JSONObject()
+        root.put("version", 1)
+        root.put("exportedAt", System.currentTimeMillis())
+        val array = JSONArray()
+        pads.forEach { array.put(padToJson(it)) }
+        root.put("pads", array)
+        return root.toString(2)
+    }
+
+    fun decodePads(rawJson: String): List<CustomPadEntity> {
+        val trimmed = rawJson.trim()
+        if (trimmed.isEmpty()) return emptyList()
+        return try {
+            if (trimmed.startsWith("[")) {
+                val array = JSONArray(trimmed)
+                buildList {
+                    for (i in 0 until array.length()) {
+                        array.optJSONObject(i)?.let { add(jsonToPad(it)) }
+                    }
+                }
+            } else {
+                val obj = JSONObject(trimmed)
+                val padsArray = obj.optJSONArray("pads")
+                if (padsArray != null) {
+                    buildList {
+                        for (i in 0 until padsArray.length()) {
+                            padsArray.optJSONObject(i)?.let { add(jsonToPad(it)) }
+                        }
+                    }
+                } else {
+                    listOf(jsonToPad(obj))
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun jsonToPad(obj: JSONObject): CustomPadEntity {
+        val name = obj.optString("name").trim().ifEmpty { "导入键位" }
+        val orientationMode = PadOrientation.fromRaw(obj.optString("orientationMode")).raw
+        val controlsRaw = obj.optJSONArray("controls")?.toString()
+            ?: obj.optString("controlsJson").ifBlank { "[]" }
+        val validatedControls = encodeControls(decodeControls(controlsRaw))
+        return CustomPadEntity(
+            name = name,
+            orientationMode = orientationMode,
+            controlsJson = validatedControls
+        )
+    }
 }

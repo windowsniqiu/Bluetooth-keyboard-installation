@@ -208,11 +208,15 @@ fun BlueDeckApp(viewModel: MainViewModel) {
             topBar = {
                 HidStatusTopBar(
                     hidState = hidState,
+                    mcpStatus = mcpStatus,
                     isCompactLandscape = isCompactLandscape,
                     hasCustomBackground = hasBackground,
                     onOpenBluetoothSheet = {
                         viewModel.refreshBluetooth()
                         showBluetoothSheet = true
+                    },
+                    onOpenMcpSettings = {
+                        navigateToTab(DeckDestination.SETTINGS.route)
                     },
                     onPanicRelease = { viewModel.releaseAllKeys() }
                 )
@@ -368,6 +372,7 @@ fun BlueDeckApp(viewModel: MainViewModel) {
                                 onSelectPad = viewModel::selectCustomPad,
                                 onOpenEditor = viewModel::openCustomPadEditor,
                                 onLaunchPad = viewModel::launchCustomPad,
+                                onImportPads = viewModel::importCustomPads,
                                 onDeletePad = viewModel::deleteCustomPad
                             )
                         }

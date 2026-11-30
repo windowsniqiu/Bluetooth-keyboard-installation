@@ -1,8 +1,12 @@
 package com.example.ui.screens
 
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -20,17 +24,24 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
@@ -39,6 +50,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -46,13 +60,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -62,6 +81,7 @@ import com.example.data.PadColorTag
 import com.example.data.PadControlShape
 import com.example.data.PadControlSpec
 import com.example.data.PadOrientation
+import kotlinx.coroutines.launch
 
 @Composable
 fun CustomPadScreen(
@@ -71,14 +91,72 @@ fun CustomPadScreen(
     onSelectPad: (Long) -> Unit,
     onOpenEditor: (CustomPadEntity) -> Unit,
     onLaunchPad: (CustomPadEntity) -> Unit,
+    onImportPads: (List<CustomPadEntity>) -> Unit,
     onDeletePad: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+
     val activePad = remember(pads, selectedPadId) {
         pads.firstOrNull { it.id == selectedPadId } ?: pads.firstOrNull()
     }
 
     var deleteCandidate by remember { mutableStateOf<CustomPadEntity?>(null) }
+    var showImportDialog by remember { mutableStateOf(false) }
+    var importJsonDraft by remember { mutableStateOf("") }
+    var exportPreviewTitle by remember { mutableStateOf<String?>(null) }
+    var exportPreviewJson by remember { mutableStateOf("") }
+    var exportDefaultFileName by remember { mutableStateOf("bluedeck_pads.json") }
+
+    val createDocumentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            val ok = try {
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(exportPreviewJson.toByteArray(Charsets.UTF_8))
+                }
+                true
+            } catch (_: Exception) {
+                false
+            }
+            scope.launch {
+                snackbarHostState.showSnackbar(if (ok) "键位预设导出成功" else "导出文件失败")
+            }
+        }
+    }
+
+    val openDocumentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            val imported = try {
+                val raw = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
+                CustomPadCodec.decodePads(raw)
+            } catch (_: Exception) {
+                emptyList()
+            }
+            if (imported.isNotEmpty()) {
+                onImportPads(imported)
+                showImportDialog = false
+            }
+            scope.launch {
+                snackbarHostState.showSnackbar(
+                    if (imported.isNotEmpty()) "成功导入 ${imported.size} 套键位预设"
+                    else "未能识别键位文件格式"
+                )
+            }
+        }
+    }
+
+    fun openExportDialog(title: String, fileName: String, json: String) {
+        exportPreviewTitle = title
+        exportDefaultFileName = fileName
+        exportPreviewJson = json
+    }
 
     val cardColor = if (hasCustomBackground) {
         MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
@@ -134,6 +212,25 @@ fun CustomPadScreen(
                     cardColor = cardColor,
                     onSelect = onSelectPad,
                     onNewPad = ::openNewPadEditor,
+                    onImportPads = {
+                        importJsonDraft = ""
+                        showImportDialog = true
+                    },
+                    onExportAllPads = {
+                        openExportDialog(
+                            title = "导出全部键位 (${pads.size})",
+                            fileName = "bluedeck_pads_${pads.size}.json",
+                            json = CustomPadCodec.encodePadList(pads)
+                        )
+                    },
+                    onExportPad = { pad ->
+                        val safeName = pad.name.replace(Regex("[^a-zA-Z0-9_\\-\\u4e00-\\u9fa5]"), "_").ifBlank { "pad" }
+                        openExportDialog(
+                            title = "导出键位「${pad.name}」",
+                            fileName = "bluedeck_pad_${safeName}.json",
+                            json = CustomPadCodec.encodeSinglePad(pad)
+                        )
+                    },
                     onEdit = onOpenEditor,
                     onRequestDelete = { deleteCandidate = it },
                     modifier = Modifier
@@ -165,6 +262,25 @@ fun CustomPadScreen(
                     cardColor = cardColor,
                     onSelect = onSelectPad,
                     onNewPad = ::openNewPadEditor,
+                    onImportPads = {
+                        importJsonDraft = ""
+                        showImportDialog = true
+                    },
+                    onExportAllPads = {
+                        openExportDialog(
+                            title = "导出全部键位 (${pads.size})",
+                            fileName = "bluedeck_pads_${pads.size}.json",
+                            json = CustomPadCodec.encodePadList(pads)
+                        )
+                    },
+                    onExportPad = { pad ->
+                        val safeName = pad.name.replace(Regex("[^a-zA-Z0-9_\\-\\u4e00-\\u9fa5]"), "_").ifBlank { "pad" }
+                        openExportDialog(
+                            title = "导出键位「${pad.name}」",
+                            fileName = "bluedeck_pad_${safeName}.json",
+                            json = CustomPadCodec.encodeSinglePad(pad)
+                        )
+                    },
                     onEdit = onOpenEditor,
                     onRequestDelete = { deleteCandidate = it },
                     modifier = Modifier
@@ -173,6 +289,11 @@ fun CustomPadScreen(
                 )
             }
         }
+
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier.align(Alignment.BottomCenter)
+        )
     }
 
     deleteCandidate?.let { target ->
@@ -193,6 +314,158 @@ fun CustomPadScreen(
             dismissButton = {
                 TextButton(onClick = { deleteCandidate = null }) {
                     Text("取消")
+                }
+            }
+        )
+    }
+
+    if (showImportDialog) {
+        AlertDialog(
+            onDismissRequest = { showImportDialog = false },
+            title = { Text("导入自定义键位") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { openDocumentLauncher.launch(arrayOf("application/json", "text/*")) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("custom_pad_import_file_button")
+                        ) {
+                            Icon(Icons.Filled.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("从文件导入", style = MaterialTheme.typography.labelMedium)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                val pasted = clipboard.getText()?.text.orEmpty()
+                                if (pasted.isNotBlank()) {
+                                    importJsonDraft = pasted
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Filled.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("粘贴剪贴板", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                    OutlinedTextField(
+                        value = importJsonDraft,
+                        onValueChange = { importJsonDraft = it },
+                        label = { Text("或直接粘贴键位 JSON") },
+                        minLines = 4,
+                        maxLines = 7,
+                        textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("custom_pad_import_json_input")
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val imported = CustomPadCodec.decodePads(importJsonDraft)
+                        if (imported.isNotEmpty()) {
+                            onImportPads(imported)
+                            showImportDialog = false
+                            scope.launch {
+                                snackbarHostState.showSnackbar("成功导入 ${imported.size} 套键位预设")
+                            }
+                        } else {
+                            scope.launch {
+                                snackbarHostState.showSnackbar("JSON 格式无效，请检查内容")
+                            }
+                        }
+                    },
+                    enabled = importJsonDraft.isNotBlank(),
+                    modifier = Modifier.testTag("custom_pad_import_confirm_button")
+                ) {
+                    Text("确认导入")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showImportDialog = false }) {
+                    Text("取消")
+                }
+            }
+        )
+    }
+
+    exportPreviewTitle?.let { title ->
+        AlertDialog(
+            onDismissRequest = { exportPreviewTitle = null },
+            title = { Text(title) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 220.dp)
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp))
+                    ) {
+                        Text(
+                            text = exportPreviewJson,
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                            modifier = Modifier
+                                .verticalScroll(rememberScrollState())
+                                .padding(10.dp)
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                clipboard.setText(AnnotatedString(exportPreviewJson))
+                                scope.launch {
+                                    snackbarHostState.showSnackbar("已复制键位 JSON")
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("复制", style = MaterialTheme.typography.labelMedium)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_SUBJECT, title)
+                                    putExtra(Intent.EXTRA_TEXT, exportPreviewJson)
+                                }
+                                context.startActivity(Intent.createChooser(sendIntent, title))
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("分享", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        createDocumentLauncher.launch(exportDefaultFileName)
+                    },
+                    modifier = Modifier.testTag("custom_pad_export_save_file_button")
+                ) {
+                    Text("保存文件")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { exportPreviewTitle = null }) {
+                    Text("关闭")
                 }
             }
         )
@@ -286,6 +559,9 @@ private fun PadPresetTableCard(
     cardColor: Color,
     onSelect: (Long) -> Unit,
     onNewPad: () -> Unit,
+    onImportPads: () -> Unit,
+    onExportAllPads: () -> Unit,
+    onExportPad: (CustomPadEntity) -> Unit,
     onEdit: (CustomPadEntity) -> Unit,
     onRequestDelete: (CustomPadEntity) -> Unit,
     modifier: Modifier = Modifier
@@ -307,22 +583,62 @@ private fun PadPresetTableCard(
                 Text(
                     text = "预设键位表 (${pads.size})",
                     style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(end = 8.dp)
                 )
-                OutlinedButton(
-                    onClick = onNewPad,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    modifier = Modifier
-                        .heightIn(min = 38.dp)
-                        .testTag("custom_pad_new_button")
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.Add,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text("新建", style = MaterialTheme.typography.labelMedium)
+                    OutlinedButton(
+                        onClick = onImportPads,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier
+                            .heightIn(min = 36.dp)
+                            .testTag("custom_pad_import_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.UploadFile,
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(Modifier.width(3.dp))
+                        Text("导入", style = MaterialTheme.typography.labelSmall)
+                    }
+                    OutlinedButton(
+                        onClick = onExportAllPads,
+                        enabled = pads.isNotEmpty(),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier
+                            .heightIn(min = 36.dp)
+                            .testTag("custom_pad_export_all_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Download,
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(Modifier.width(3.dp))
+                        Text("导出", style = MaterialTheme.typography.labelSmall)
+                    }
+                    OutlinedButton(
+                        onClick = onNewPad,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier
+                            .heightIn(min = 36.dp)
+                            .testTag("custom_pad_new_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Add,
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(Modifier.width(3.dp))
+                        Text("新建", style = MaterialTheme.typography.labelSmall)
+                    }
                 }
             }
 
@@ -339,19 +655,19 @@ private fun PadPresetTableCard(
                     text = "预设名称",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1.3f)
+                    modifier = Modifier.weight(1.2f)
                 )
                 Text(
                     text = "布局",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(0.9f)
+                    modifier = Modifier.weight(0.8f)
                 )
                 Text(
                     text = "操作",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.width(84.dp)
+                    modifier = Modifier.width(108.dp)
                 )
             }
 
@@ -403,7 +719,7 @@ private fun PadPresetTableCard(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(
-                                modifier = Modifier.weight(1.3f),
+                                modifier = Modifier.weight(1.2f),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
@@ -429,18 +745,31 @@ private fun PadPresetTableCard(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(0.9f)
+                                modifier = Modifier.weight(0.8f)
                             )
 
                             Row(
-                                modifier = Modifier.width(84.dp),
+                                modifier = Modifier.width(108.dp),
                                 horizontalArrangement = Arrangement.End,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 IconButton(
+                                    onClick = { onExportPad(pad) },
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .testTag("custom_pad_export_${pad.id}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Download,
+                                        contentDescription = "导出",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                IconButton(
                                     onClick = { onEdit(pad) },
                                     modifier = Modifier
-                                        .size(40.dp)
+                                        .size(36.dp)
                                         .testTag("custom_pad_edit_${pad.id}")
                                 ) {
                                     Icon(
@@ -453,7 +782,7 @@ private fun PadPresetTableCard(
                                 IconButton(
                                     onClick = { onRequestDelete(pad) },
                                     modifier = Modifier
-                                        .size(40.dp)
+                                        .size(36.dp)
                                         .testTag("custom_pad_delete_${pad.id}")
                                 ) {
                                     Icon(

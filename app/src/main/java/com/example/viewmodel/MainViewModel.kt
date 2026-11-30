@@ -706,6 +706,19 @@ class MainViewModel(
         }
     }
 
+    fun importCustomPads(pads: List<CustomPadEntity>) {
+        if (pads.isEmpty()) return
+        viewModelScope.launch {
+            var lastId = _selectedCustomPadId.value
+            pads.forEach { pad ->
+                lastId = repository.saveCustomPad(pad)
+            }
+            if (lastId != 0L) {
+                _selectedCustomPadId.value = lastId
+            }
+        }
+    }
+
     fun deleteCustomPad(id: Long) {
         viewModelScope.launch {
             repository.deleteCustomPad(id)

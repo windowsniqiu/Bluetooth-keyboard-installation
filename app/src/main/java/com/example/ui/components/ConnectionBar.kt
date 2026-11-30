@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.BluetoothConnected
 import androidx.compose.material.icons.filled.BluetoothDisabled
 import androidx.compose.material.icons.filled.Computer
+import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.LinkOff
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RestartAlt
@@ -62,12 +63,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.hid.HidConnectionState
 import com.example.hid.HostConnectionStatus
+import com.example.mcp.McpServerStatus
 
 @Composable
 fun HidStatusTopBar(
     hidState: HidConnectionState,
     onOpenBluetoothSheet: () -> Unit,
     onPanicRelease: () -> Unit,
+    mcpStatus: McpServerStatus = McpServerStatus(),
+    onOpenMcpSettings: () -> Unit = {},
     isCompactLandscape: Boolean = false,
     hasCustomBackground: Boolean = false,
     modifier: Modifier = Modifier
@@ -162,6 +166,56 @@ fun HidStatusTopBar(
                 }
 
                 Spacer(modifier = Modifier.width(8.dp))
+
+                if (mcpStatus.isRunning || mcpStatus.lastError != null) {
+                    val mcpDotColor = when {
+                        mcpStatus.lastError != null -> MaterialTheme.colorScheme.error
+                        mcpStatus.activeSessions > 0 -> MaterialTheme.colorScheme.tertiary
+                        else -> MaterialTheme.colorScheme.primary
+                    }
+                    val mcpLabel = when {
+                        mcpStatus.lastError != null -> "MCP 异常"
+                        isCompactLandscape -> "MCP:${mcpStatus.port}"
+                        else -> "MCP"
+                    }
+                    Row(
+                        modifier = Modifier
+                            .testTag("mcp_status_pill")
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .border(
+                                width = 1.dp,
+                                color = if (mcpStatus.lastError != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
+                                shape = RoundedCornerShape(6.dp)
+                            )
+                            .clickable(onClick = onOpenMcpSettings)
+                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(mcpDotColor)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Icon(
+                            imageVector = Icons.Filled.Hub,
+                            contentDescription = "MCP 状态",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = mcpLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                }
 
                 Row(
                     modifier = Modifier

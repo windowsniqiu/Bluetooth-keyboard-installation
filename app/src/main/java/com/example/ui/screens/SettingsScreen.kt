@@ -1217,25 +1217,42 @@ private fun McpServerSection(
                         tint = if (mcpStatus.isRunning) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(20.dp)
                     )
-                    Column {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "MCP 服务器 (AI 集成)",
+                            text = "MCP 服务器",
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface
                         )
-                        Text(
-                            text = when {
-                                mcpStatus.lastError != null -> "错误：${mcpStatus.lastError}"
-                                mcpStatus.isRunning -> "运行中 · 端口 ${mcpStatus.port}"
-                                else -> "已关闭（开启后可供 AI 编辑脚本与控制）"
-                            },
-                            style = MaterialTheme.typography.labelMedium,
-                            color = when {
-                                mcpStatus.lastError != null -> MaterialTheme.colorScheme.error
-                                mcpStatus.isRunning -> MaterialTheme.colorScheme.primary
-                                else -> MaterialTheme.colorScheme.onSurfaceVariant
-                            }
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        when {
+                                            mcpStatus.lastError != null -> MaterialTheme.colorScheme.error
+                                            mcpStatus.isRunning -> MaterialTheme.colorScheme.primary
+                                            else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                                        }
+                                    )
+                            )
+                            Text(
+                                text = when {
+                                    mcpStatus.lastError != null -> "状态：错误 · ${mcpStatus.lastError}"
+                                    mcpStatus.isRunning -> "状态：运行中 · 端口 ${mcpStatus.port} · 会话 ${mcpStatus.activeSessions}"
+                                    else -> "状态：已关闭"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = when {
+                                    mcpStatus.lastError != null -> MaterialTheme.colorScheme.error
+                                    mcpStatus.isRunning -> MaterialTheme.colorScheme.primary
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            )
+                        }
                     }
                 }
                 Switch(
