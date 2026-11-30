@@ -360,6 +360,11 @@ private fun UsageGuideDialog(onDismiss: () -> Unit) {
                     title = "5. 自定义游戏键位（含小窗模式）与 MCP 服务",
                     body = "“自定义”支持自由摆放按键、摇杆、方向键、鼠标键与视角滑动区，并支持 JSON 导入导出。点击“启动”默认询问选择“正常模式（全屏）”或“小窗模式（悬浮窗）”，您也可以在“设置 → 自定义键位启动方式”里固定默认模式或恢复每次询问。\n小窗模式需要系统“显示在其他应用上层”权限，开启后可将键位悬浮在其他应用或游戏界面上方，支持拖动顶栏移动位置、切换小/中/大尺寸、折叠为悬浮胶囊、全键释放及关闭小窗。\n设置中可开启本地 MCP 服务器并调整端口，供外部客户端通过 HTTP/SSE 调用工具管理脚本与发送键鼠指令。"
                 )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                GuideBlock(
+                    title = "6. 自定义启动加载界面 (Boot Loading Screen)",
+                    body = "编译后的安装包主目录下包含 Boot Loading Screen/boot.txt（默认禁用，保持灰色快速启动）。如需自定义开屏，可将图片或视频放入安装包内的 Boot Loading Screen 文件夹，并在 boot.txt 中设置 enabled = true。\n支持：自由编排图片与视频播放顺序（先图后视频、先视频后图或多段组合）、单独设定时长（如 2.5s / 3000ms / full）、画面裁剪模式（crop / fit）、静音开关，以及结束规则（fixed_time 特定时间结束 / on_app_loaded 应用加载完立即关闭 / wait_both 等加载与播放均完成 / video_complete 等媒体播完）。"
+                )
             }
         },
         confirmButton = {

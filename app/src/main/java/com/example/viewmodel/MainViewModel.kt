@@ -125,6 +125,9 @@ class MainViewModel(
     private val _macroExecution = MutableStateFlow(MacroExecutionState())
     val macroExecution: StateFlow<MacroExecutionState> = _macroExecution.asStateFlow()
 
+    private val _isAppReady = MutableStateFlow(false)
+    val isAppReady: StateFlow<Boolean> = _isAppReady.asStateFlow()
+
     private var macroJob: Job? = null
     private var textJob: Job? = null
     private val liveScriptSpeeds = ConcurrentHashMap<Long, Float>()
@@ -324,7 +327,12 @@ class MainViewModel(
 
     init {
         viewModelScope.launch {
-            repository.ensureSeededIfFirstLaunch()
+            try {
+                repository.ensureSeededIfFirstLaunch()
+                repository.preferencesRepository.settingsFlow.first()
+            } finally {
+                _isAppReady.value = true
+            }
         }
         viewModelScope.launch {
             repository.preferencesRepository.settingsFlow

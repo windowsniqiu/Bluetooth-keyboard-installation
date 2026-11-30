@@ -1,0 +1,79 @@
+# ==============================================================================
+# 自定义启动加载界面配置文件 (Boot Loading Screen / boot.txt)
+# ==============================================================================
+#
+# 使用方法：
+# 1. 将本安装包 (APK) 解压或在压缩工具 / MT管理器中打开，进入主目录的
+#    "Boot Loading Screen/" 文件夹。
+# 2. 将您想播放的图片（png / jpg / webp）或视频（mp4 / webm / mkv）放入此文件夹。
+# 3. 修改下方配置（将 enabled 设为 true），保存并重新打包签名安装即可生效。
+# 4. 默认情况下 enabled = false 且无媒体文件，应用将保持默认灰色快速启动。
+#
+# ------------------------------------------------------------------------------
+# 全局配置参数说明：
+# ------------------------------------------------------------------------------
+# enabled = false
+#   true  : 开启自定义启动界面
+#   false : 关闭自定义启动界面（默认灰色启动）
+#
+# finish_mode = fixed_time
+#   fixed_time     : 特定时间结束（按下面每个步骤设定的时间/长度播完后关闭；
+#                    即使应用已提前加载完成也继续播完；若播完时应用还在加载则等加载完关闭）
+#   on_app_loaded  : 加载完就关闭（应用主界面初始化完成后立即停止当前图片/视频并关闭，
+#                    不继续播放剩余媒体）
+#   wait_both      : 必须同时满足“应用加载完成”且“全部媒体播完”才关闭
+#   video_complete : 等待所有视频自然播放完毕（图片按各自 duration 显示）后关闭
+#
+# bg_color = #141619
+#   启动界面底色（十六进制 RGB 或 ARGB，例如 #141619 深灰、#000000 纯黑、#F5F6F8 浅灰）
+#
+# allow_skip = false
+#   true  : 右上角显示“跳过”，点击屏幕可立即关闭启动界面
+#   false : 禁止跳过，按 finish_mode 规则自动结束
+#
+# fade_out_ms = 220
+#   关闭启动界面时的淡出动画时长（毫秒）
+#
+# ------------------------------------------------------------------------------
+# 媒体播放步骤配置（按书写顺序依次播放，可任意组合图片和视频）：
+# ------------------------------------------------------------------------------
+# 写法一（推荐，自由控制每个步骤）：
+#   step = type:image, file:logo.png, duration:2000, scale:fit
+#   step = type:video, file:intro.mp4, duration:full, muted:false, loop:false, scale:crop
+#
+# 写法二（简写，按书写顺序播放）：
+#   image = logo.png, 2.5s, fit
+#   video = intro.mp4, 5s, crop
+#
+# 示例 1（先播图片 2 秒，再播视频直到视频结束）：
+#   enabled = true
+#   finish_mode = fixed_time
+#   image = cover.png, 2s, fit
+#   video = intro.mp4, full, muted:false, scale:crop
+#
+# 示例 2（先播视频 4 秒，再显示图片 1.5 秒）：
+#   enabled = true
+#   finish_mode = fixed_time
+#   video = intro.mp4, 4s, scale:crop
+#   image = poster.jpg, 1.5s, scale:fit
+#
+# 示例 3（循环播放视频/显示图片，应用一加载完立刻停止播放并进入主界面）：
+#   enabled = true
+#   finish_mode = on_app_loaded
+#   video = loading.mp4, full, loop:true, muted:true, scale:crop
+#
+# 步骤字段说明：
+#   type     : image 或 video
+#   file     : 位于 "Boot Loading Screen/" 文件夹内的文件名（如 intro.mp4）
+#   duration : 播放/显示时长；支持 3000 / 3000ms / 3s / 2.5s；
+#              视频写 full 或 0 表示播放完整视频时长
+#   scale    : crop（全屏铺满裁剪，默认）或 fit（完整居中不裁剪）
+#   muted    : true（静音，默认）或 false（保留视频声音）
+#   loop     : true（循环播放，适合配合 on_app_loaded）或 false（单次播放，默认）
+# ==============================================================================
+
+enabled = false
+finish_mode = fixed_time
+bg_color = #141619
+allow_skip = false
+fade_out_ms = 220

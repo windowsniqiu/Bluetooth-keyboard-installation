@@ -45,8 +45,10 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -58,6 +60,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination.Companion.hierarchy
@@ -66,8 +69,11 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.example.boot.BootLoadingManager
+import com.example.boot.ResolvedBootPlan
 import com.example.data.BackgroundMediaType
 import com.example.ui.components.BluetoothConnectionSheet
+import com.example.ui.components.BootLoadingOverlay
 import com.example.ui.components.CustomBackgroundLayer
 import com.example.ui.components.HidStatusTopBar
 import com.example.ui.screens.CustomPadEditorOverlay
@@ -140,13 +146,48 @@ class MainActivity : ComponentActivity() {
             val context = LocalContext.current
             val viewModel: MainViewModel = viewModel(factory = MainViewModel.provideFactory(context))
             val touchpadSettings by viewModel.touchpadSettings.collectAsStateWithLifecycle()
+            val isAppReady by viewModel.isAppReady.collectAsStateWithLifecycle()
+
+            val bootMayBeEnabled = remember { BootLoadingManager.peekEnabled(context) }
+            var showBootOverlay by remember { mutableStateOf(bootMayBeEnabled) }
+            val bootPlan by produceState<ResolvedBootPlan?>(initialValue = null, key1 = bootMayBeEnabled) {
+                value = if (bootMayBeEnabled) {
+                    BootLoadingManager.loadPlan(context)
+                } else {
+                    ResolvedBootPlan()
+                }
+            }
 
             BlueDeckTheme(
                 themeMode = touchpadSettings.themeMode,
                 themeColor = touchpadSettings.themeColor,
                 customThemeColorArgb = touchpadSettings.customThemeColorArgb
             ) {
-                BlueDeckApp(viewModel = viewModel)
+                Box(modifier = Modifier.fillMaxSize()) {
+                    BlueDeckApp(viewModel = viewModel)
+
+                    if (showBootOverlay) {
+                        val resolvedPlan = bootPlan
+                        if (resolvedPlan == null) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .zIndex(100f)
+                                    .background(Color(0xFF141619))
+                            )
+                        } else if (resolvedPlan.isActive) {
+                            BootLoadingOverlay(
+                                plan = resolvedPlan,
+                                isAppReady = isAppReady,
+                                onDismissed = { showBootOverlay = false }
+                            )
+                        } else {
+                            LaunchedEffect(resolvedPlan) {
+                                showBootOverlay = false
+                            }
+                        }
+                    }
+                }
             }
         }
     }
