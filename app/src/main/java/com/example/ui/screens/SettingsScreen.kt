@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
+import android.content.Intent
 import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -37,11 +39,14 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.PictureInPictureAlt
+import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.Wallpaper
 import androidx.compose.material3.AlertDialog
@@ -61,6 +66,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -77,17 +83,22 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.data.AppThemeColor
 import com.example.data.AppThemeMode
 import com.example.data.BackgroundMediaType
 import com.example.data.BackgroundOrientationMode
 import com.example.data.BackgroundSlot
+import com.example.data.CustomPadLaunchMode
 import com.example.data.TouchpadSettings
 import com.example.hid.HidConnectionState
 import com.example.hid.HostConnectionStatus
@@ -117,6 +128,7 @@ fun SettingsScreen(
     onSetNaturalScroll: (Boolean) -> Unit,
     onSetTapToClick: (Boolean) -> Unit,
     onSetHapticFeedback: (Boolean) -> Unit,
+    onSetCustomPadLaunchMode: (CustomPadLaunchMode) -> Unit,
     onSetMcpServerEnabled: (Boolean) -> Unit,
     onSetMcpServerPort: (Int) -> Unit,
     onOpenBluetoothSheet: () -> Unit,
@@ -193,6 +205,11 @@ fun SettingsScreen(
                         onSetTapToClick = onSetTapToClick,
                         onSetHapticFeedback = onSetHapticFeedback
                     )
+                    CustomPadLaunchSection(
+                        launchMode = settings.customPadLaunchMode,
+                        cardColor = cardColor,
+                        onSetLaunchMode = onSetCustomPadLaunchMode
+                    )
                     BluetoothSummarySection(
                         hidState = hidState,
                         cardColor = cardColor,
@@ -243,6 +260,11 @@ fun SettingsScreen(
                     onSetNaturalScroll = onSetNaturalScroll,
                     onSetTapToClick = onSetTapToClick,
                     onSetHapticFeedback = onSetHapticFeedback
+                )
+                CustomPadLaunchSection(
+                    launchMode = settings.customPadLaunchMode,
+                    cardColor = cardColor,
+                    onSetLaunchMode = onSetCustomPadLaunchMode
                 )
                 BluetoothSummarySection(
                     hidState = hidState,
@@ -335,8 +357,8 @@ private fun UsageGuideDialog(onDismiss: () -> Unit) {
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 GuideBlock(
-                    title = "5. 自定义游戏键位与 MCP 服务",
-                    body = "“自定义”支持自由摆放按键、摇杆、方向键、鼠标键与视角滑动区，点击“启动”可进入全屏操控，预设键位支持 JSON 文件或剪贴板导入导出；设置中可开启本地 MCP 服务器并调整端口，供外部客户端通过 HTTP/SSE 调用工具管理脚本与发送键鼠指令。"
+                    title = "5. 自定义游戏键位（含小窗模式）与 MCP 服务",
+                    body = "“自定义”支持自由摆放按键、摇杆、方向键、鼠标键与视角滑动区，并支持 JSON 导入导出。点击“启动”默认询问选择“正常模式（全屏）”或“小窗模式（悬浮窗）”，您也可以在“设置 → 自定义键位启动方式”里固定默认模式或恢复每次询问。\n小窗模式需要系统“显示在其他应用上层”权限，开启后可将键位悬浮在其他应用或游戏界面上方，支持拖动顶栏移动位置、切换小/中/大尺寸、折叠为悬浮胶囊、全键释放及关闭小窗。\n设置中可开启本地 MCP 服务器并调整端口，供外部客户端通过 HTTP/SSE 调用工具管理脚本与发送键鼠指令。"
                 )
             }
         },
@@ -1122,6 +1144,137 @@ private fun BackgroundSlotRow(
                     contentDescription = "清除$title",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CustomPadLaunchSection(
+    launchMode: CustomPadLaunchMode,
+    cardColor: Color,
+    onSetLaunchMode: (CustomPadLaunchMode) -> Unit
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var canDrawOverlays by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
+
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                canDrawOverlays = Settings.canDrawOverlays(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    val overlayPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        canDrawOverlays = Settings.canDrawOverlays(context)
+    }
+
+    Surface(
+        color = cardColor,
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.medium)
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.SportsEsports,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = "自定义键位启动方式",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                CustomPadLaunchMode.entries.forEach { mode ->
+                    val selected = launchMode == mode
+                    val icon = when (mode) {
+                        CustomPadLaunchMode.ASK -> Icons.AutoMirrored.Filled.HelpOutline
+                        CustomPadLaunchMode.NORMAL -> Icons.Filled.Fullscreen
+                        CustomPadLaunchMode.FLOATING -> Icons.Filled.PictureInPictureAlt
+                    }
+                    FilterChip(
+                        selected = selected,
+                        onClick = { onSetLaunchMode(mode) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = mode.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("launch_mode_pref_${mode.name.lowercase()}")
+                    )
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "悬浮窗权限",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = if (canDrawOverlays) "已授权 · 支持小窗悬浮操控" else "未授权 · 小窗模式需要开启此权限",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (canDrawOverlays) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                OutlinedButton(
+                    onClick = {
+                        val intent = Intent(
+                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            Uri.parse("package:${context.packageName}")
+                        )
+                        overlayPermissionLauncher.launch(intent)
+                    },
+                    modifier = Modifier
+                        .height(34.dp)
+                        .testTag("settings_overlay_permission_button"),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 2.dp)
+                ) {
+                    Text(if (canDrawOverlays) "管理权限" else "去授权", style = MaterialTheme.typography.labelSmall)
+                }
             }
         }
     }

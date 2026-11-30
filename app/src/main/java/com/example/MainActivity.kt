@@ -371,6 +371,9 @@ fun BlueDeckApp(viewModel: MainViewModel) {
                                 pads = customPads,
                                 selectedPadId = selectedCustomPadId,
                                 hasCustomBackground = hasBackground,
+                                launchMode = touchpadSettings.customPadLaunchMode,
+                                touchpadSettings = touchpadSettings,
+                                onSetLaunchMode = viewModel::setCustomPadLaunchMode,
                                 onSelectPad = viewModel::selectCustomPad,
                                 onOpenEditor = viewModel::openCustomPadEditor,
                                 onLaunchPad = viewModel::launchCustomPad,
@@ -396,6 +399,7 @@ fun BlueDeckApp(viewModel: MainViewModel) {
                                 onSetNaturalScroll = viewModel::setNaturalScroll,
                                 onSetTapToClick = viewModel::setTapToClick,
                                 onSetHapticFeedback = viewModel::setHapticFeedback,
+                                onSetCustomPadLaunchMode = viewModel::setCustomPadLaunchMode,
                                 onSetMcpServerEnabled = viewModel::setMcpServerEnabled,
                                 onSetMcpServerPort = viewModel::setMcpServerPort,
                                 onOpenBluetoothSheet = {

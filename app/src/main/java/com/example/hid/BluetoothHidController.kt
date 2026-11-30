@@ -515,9 +515,25 @@ class BluetoothHidController(context: Context) {
         hidDeviceProxy = null
         connectedDevice = null
         hidExecutor.shutdownNow()
+        synchronized(BluetoothHidController::class.java) {
+            if (INSTANCE === this) {
+                INSTANCE = null
+            }
+        }
     }
 
     companion object {
         private const val TAG = "BluetoothHidCtrl"
+
+        @Volatile
+        private var INSTANCE: BluetoothHidController? = null
+
+        fun getInstance(context: Context): BluetoothHidController {
+            return INSTANCE ?: synchronized(BluetoothHidController::class.java) {
+                INSTANCE ?: BluetoothHidController(context.applicationContext).also {
+                    INSTANCE = it
+                }
+            }
+        }
     }
 }

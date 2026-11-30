@@ -72,6 +72,17 @@ enum class BackgroundSlot {
     LANDSCAPE
 }
 
+enum class CustomPadLaunchMode(val label: String) {
+    ASK("每次询问"),
+    NORMAL("正常模式"),
+    FLOATING("小窗模式");
+
+    companion object {
+        fun fromName(name: String?): CustomPadLaunchMode =
+            entries.firstOrNull { it.name == name } ?: ASK
+    }
+}
+
 data class ActiveBackgroundMedia(
     val path: String = "",
     val type: BackgroundMediaType = BackgroundMediaType.NONE
@@ -99,7 +110,8 @@ data class TouchpadSettings(
     val backgroundOpacity: Float = 0.55f,
     val backgroundBlur: Float = 0f,
     val mcpServerEnabled: Boolean = false,
-    val mcpServerPort: Int = 8765
+    val mcpServerPort: Int = 8765,
+    val customPadLaunchMode: CustomPadLaunchMode = CustomPadLaunchMode.ASK
 ) {
     fun resolveBackground(isLandscape: Boolean): ActiveBackgroundMedia {
         val (path, type) = when (backgroundOrientationMode) {
@@ -142,6 +154,7 @@ class PreferencesRepository(context: Context) {
         val BG_BLUR = floatPreferencesKey("bg_blur")
         val MCP_SERVER_ENABLED = booleanPreferencesKey("mcp_server_enabled")
         val MCP_SERVER_PORT = intPreferencesKey("mcp_server_port")
+        val CUSTOM_PAD_LAUNCH_MODE = stringPreferencesKey("custom_pad_launch_mode")
     }
 
     val settingsFlow: Flow<TouchpadSettings> = dataStore.data.map { prefs ->
@@ -165,7 +178,8 @@ class PreferencesRepository(context: Context) {
             backgroundOpacity = (prefs[Keys.BG_OPACITY] ?: 0.55f).coerceIn(0.05f, 1.0f),
             backgroundBlur = (prefs[Keys.BG_BLUR] ?: 0f).coerceIn(0f, 25f),
             mcpServerEnabled = prefs[Keys.MCP_SERVER_ENABLED] ?: false,
-            mcpServerPort = (prefs[Keys.MCP_SERVER_PORT] ?: 8765).coerceIn(1024, 65535)
+            mcpServerPort = (prefs[Keys.MCP_SERVER_PORT] ?: 8765).coerceIn(1024, 65535),
+            customPadLaunchMode = CustomPadLaunchMode.fromName(prefs[Keys.CUSTOM_PAD_LAUNCH_MODE])
         )
     }
 
@@ -241,6 +255,10 @@ class PreferencesRepository(context: Context) {
 
     suspend fun setMcpServerPort(port: Int) {
         dataStore.edit { it[Keys.MCP_SERVER_PORT] = port.coerceIn(1024, 65535) }
+    }
+
+    suspend fun setCustomPadLaunchMode(mode: CustomPadLaunchMode) {
+        dataStore.edit { it[Keys.CUSTOM_PAD_LAUNCH_MODE] = mode.name }
     }
 
     suspend fun saveBackgroundFromUri(slot: BackgroundSlot, uri: Uri): Boolean = withContext(Dispatchers.IO) {

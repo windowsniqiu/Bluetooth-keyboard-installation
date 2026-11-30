@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
 import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -36,6 +38,8 @@ import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Share
@@ -44,6 +48,7 @@ import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -77,10 +82,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.CustomPadCodec
 import com.example.data.CustomPadEntity
+import com.example.data.CustomPadLaunchMode
 import com.example.data.PadColorTag
 import com.example.data.PadControlShape
 import com.example.data.PadControlSpec
 import com.example.data.PadOrientation
+import com.example.data.TouchpadSettings
+import com.example.ui.overlay.CustomPadOverlayService
 import kotlinx.coroutines.launch
 
 @Composable
@@ -88,6 +96,9 @@ fun CustomPadScreen(
     pads: List<CustomPadEntity>,
     selectedPadId: Long,
     hasCustomBackground: Boolean = false,
+    launchMode: CustomPadLaunchMode = CustomPadLaunchMode.ASK,
+    touchpadSettings: TouchpadSettings = TouchpadSettings(),
+    onSetLaunchMode: (CustomPadLaunchMode) -> Unit = {},
     onSelectPad: (Long) -> Unit,
     onOpenEditor: (CustomPadEntity) -> Unit,
     onLaunchPad: (CustomPadEntity) -> Unit,
@@ -110,6 +121,28 @@ fun CustomPadScreen(
     var exportPreviewTitle by remember { mutableStateOf<String?>(null) }
     var exportPreviewJson by remember { mutableStateOf("") }
     var exportDefaultFileName by remember { mutableStateOf("bluedeck_pads.json") }
+    var launchChoicePad by remember { mutableStateOf<CustomPadEntity?>(null) }
+    var rememberChoiceChecked by remember { mutableStateOf(false) }
+    var pendingFloatingPad by remember { mutableStateOf<CustomPadEntity?>(null) }
+
+    val overlaySettingsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        val target = pendingFloatingPad
+        pendingFloatingPad = null
+        if (target != null) {
+            if (Settings.canDrawOverlays(context)) {
+                CustomPadOverlayService.start(context, target, touchpadSettings)
+                scope.launch {
+                    snackbarHostState.showSnackbar("已启动小窗键位「${target.name}」")
+                }
+            } else {
+                scope.launch {
+                    snackbarHostState.showSnackbar("未授予悬浮窗权限，无法以小窗模式启动")
+                }
+            }
+        }
+    }
 
     val createDocumentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
@@ -164,6 +197,34 @@ fun CustomPadScreen(
         MaterialTheme.colorScheme.surface
     }
 
+    fun launchNormalMode(pad: CustomPadEntity) {
+        CustomPadOverlayService.stop(context)
+        onLaunchPad(pad)
+    }
+
+    fun launchFloatingMode(pad: CustomPadEntity) {
+        if (Settings.canDrawOverlays(context)) {
+            CustomPadOverlayService.start(context, pad, touchpadSettings)
+            scope.launch {
+                snackbarHostState.showSnackbar("已启动小窗键位「${pad.name}」")
+            }
+        } else {
+            pendingFloatingPad = pad
+        }
+    }
+
+    fun handleLaunchClick() {
+        val pad = activePad ?: return
+        when (launchMode) {
+            CustomPadLaunchMode.NORMAL -> launchNormalMode(pad)
+            CustomPadLaunchMode.FLOATING -> launchFloatingMode(pad)
+            CustomPadLaunchMode.ASK -> {
+                rememberChoiceChecked = false
+                launchChoicePad = pad
+            }
+        }
+    }
+
     fun openNewPadEditor() {
         onOpenEditor(
             CustomPadEntity(
@@ -194,8 +255,9 @@ fun CustomPadScreen(
                 ) {
                     PadActionPanel(
                         selectedPad = activePad,
+                        launchMode = launchMode,
                         cardColor = cardColor,
-                        onLaunch = { activePad?.let(onLaunchPad) },
+                        onLaunch = ::handleLaunchClick,
                         onCustomize = {
                             if (activePad != null) {
                                 onOpenEditor(activePad)
@@ -245,8 +307,9 @@ fun CustomPadScreen(
             ) {
                 PadActionPanel(
                     selectedPad = activePad,
+                    launchMode = launchMode,
                     cardColor = cardColor,
-                    onLaunch = { activePad?.let(onLaunchPad) },
+                    onLaunch = ::handleLaunchClick,
                     onCustomize = {
                         if (activePad != null) {
                             onOpenEditor(activePad)
@@ -470,11 +533,133 @@ fun CustomPadScreen(
             }
         )
     }
+
+    launchChoicePad?.let { pad ->
+        val hasOverlayPerm = Settings.canDrawOverlays(context)
+        AlertDialog(
+            onDismissRequest = { launchChoicePad = null },
+            title = { Text("选择启动模式") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "请选择「${pad.name}」的启动方式：",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Button(
+                        onClick = {
+                            if (rememberChoiceChecked) {
+                                onSetLaunchMode(CustomPadLaunchMode.NORMAL)
+                            }
+                            launchChoicePad = null
+                            launchNormalMode(pad)
+                        },
+                        shape = MaterialTheme.shapes.small,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("launch_mode_normal_button")
+                    ) {
+                        Icon(Icons.Filled.Fullscreen, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("正常模式（全屏）")
+                    }
+                    FilledTonalButton(
+                        onClick = {
+                            if (rememberChoiceChecked) {
+                                onSetLaunchMode(CustomPadLaunchMode.FLOATING)
+                            }
+                            launchChoicePad = null
+                            launchFloatingMode(pad)
+                        },
+                        shape = MaterialTheme.shapes.small,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("launch_mode_floating_button")
+                    ) {
+                        Icon(Icons.Filled.PictureInPictureAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            if (hasOverlayPerm) "小窗模式（悬浮窗）" else "小窗模式（需授予悬浮窗权限）"
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { rememberChoiceChecked = !rememberChoiceChecked }
+                            .padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(
+                            checked = rememberChoiceChecked,
+                            onCheckedChange = { rememberChoiceChecked = it }
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = "设为默认启动方式（可在设置更改）",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { launchChoicePad = null }) {
+                    Text("取消")
+                }
+            }
+        )
+    }
+
+    pendingFloatingPad?.let { pad ->
+        AlertDialog(
+            onDismissRequest = { pendingFloatingPad = null },
+            title = { Text("需要悬浮窗权限") },
+            text = {
+                Text(
+                    "小窗模式需要将自定义键位悬浮在其他应用上方，请在系统设置中允许本应用“显示在其他应用上层”。"
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val intent = Intent(
+                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            Uri.parse("package:${context.packageName}")
+                        )
+                        overlaySettingsLauncher.launch(intent)
+                    },
+                    modifier = Modifier.testTag("overlay_permission_grant_button")
+                ) {
+                    Text("去开启权限")
+                }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(
+                        onClick = {
+                            pendingFloatingPad = null
+                            launchNormalMode(pad)
+                        }
+                    ) {
+                        Text("改用正常模式")
+                    }
+                    TextButton(onClick = { pendingFloatingPad = null }) {
+                        Text("取消")
+                    }
+                }
+            }
+        )
+    }
 }
 
 @Composable
 private fun PadActionPanel(
     selectedPad: CustomPadEntity?,
+    launchMode: CustomPadLaunchMode,
     cardColor: Color,
     onLaunch: () -> Unit,
     onCustomize: () -> Unit
@@ -496,7 +681,7 @@ private fun PadActionPanel(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "当前预设",
+                    text = "当前预设 · ${launchMode.label}",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

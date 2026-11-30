@@ -11,6 +11,7 @@ import com.example.data.AppThemeMode
 import com.example.data.BackgroundOrientationMode
 import com.example.data.BackgroundSlot
 import com.example.data.CustomPadEntity
+import com.example.data.CustomPadLaunchMode
 import com.example.data.InputRepository
 import com.example.data.MacroScriptEntity
 import com.example.data.MacroScriptWithSteps
@@ -26,6 +27,7 @@ import com.example.hid.HidKeyCodes
 import com.example.mcp.LocalMcpServer
 import com.example.mcp.McpActionBridge
 import com.example.mcp.McpServerStatus
+import com.example.ui.overlay.CustomPadOverlayService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -553,6 +555,10 @@ class MainViewModel(
         viewModelScope.launch { repository.preferencesRepository.setMcpServerPort(port) }
     }
 
+    fun setCustomPadLaunchMode(mode: CustomPadLaunchMode) {
+        viewModelScope.launch { repository.preferencesRepository.setCustomPadLaunchMode(mode) }
+    }
+
     // ==================== Custom Shortcuts ====================
 
     fun triggerShortcut(shortcut: ShortcutEntity) {
@@ -764,7 +770,11 @@ class MainViewModel(
         mcpServer.stop()
         macroJob?.cancel()
         textJob?.cancel()
-        hidController.release()
+        if (!CustomPadOverlayService.isRunning) {
+            hidController.release()
+        } else {
+            hidController.releaseAll()
+        }
     }
 
     companion object {
@@ -781,7 +791,7 @@ class MainViewModel(
                         db.customPadDao(),
                         prefs
                     )
-                    val hid = BluetoothHidController(appContext)
+                    val hid = BluetoothHidController.getInstance(appContext)
                     return MainViewModel(hid, repo) as T
                 }
             }

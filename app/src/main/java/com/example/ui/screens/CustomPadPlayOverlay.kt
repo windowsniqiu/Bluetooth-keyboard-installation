@@ -40,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,6 +61,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.CustomPadCodec
 import com.example.data.CustomPadEntity
 import com.example.data.PadControlSpec
@@ -85,64 +87,8 @@ fun CustomPadPlayOverlay(
     val view = LocalView.current
     val activity = remember(context) { context.findHostActivity() }
     val haptics = rememberHapticController(hapticEnabled)
-    val controls = remember(pad.controlsJson) { CustomPadCodec.decodeControls(pad.controlsJson) }
-
-    val activeControlKeys = remember(pad.id) { mutableMapOf<String, Pair<Int, Set<Int>>>() }
-    val activeControlMouse = remember(pad.id) { mutableMapOf<String, Int>() }
-    val pressedUids = remember(pad.id) { mutableStateMapOf<String, Boolean>() }
-    val toggledUids = remember(pad.id) { mutableStateMapOf<String, Boolean>() }
     var activeStatusText by remember(pad.id) { mutableStateOf("准备就绪") }
-
-    val latestOnUpdateKeyboard by rememberUpdatedState(onUpdateKeyboard)
-    val latestOnUpdateMouse by rememberUpdatedState(onUpdateMouse)
-    val latestOnReleaseAll by rememberUpdatedState(onReleaseAll)
-
-    fun syncKeyboard() {
-        var modMask = 0
-        val keys = linkedSetOf<Int>()
-        activeControlKeys.values.forEach { (mods, set) ->
-            modMask = modMask or mods
-            keys.addAll(set)
-        }
-        val keyArray = keys.take(6).toIntArray()
-        val label = if (modMask == 0 && keyArray.isEmpty()) {
-            "释放"
-        } else if (keyArray.size <= 1) {
-            HidKeyCodes.formatShortcutLabel(modMask, keyArray.firstOrNull() ?: 0)
-        } else {
-            val prefix = if (modMask != 0) HidKeyCodes.formatShortcutLabel(modMask, 0) + "+" else ""
-            prefix + keyArray.joinToString("+") { HidKeyCodes.findKeyLabel(it) }
-        }
-        activeStatusText = label
-        latestOnUpdateKeyboard(modMask, keyArray, label)
-    }
-
-    fun syncMouse(dx: Int = 0, dy: Int = 0) {
-        var buttons = 0
-        activeControlMouse.values.forEach { mask ->
-            buttons = buttons or mask
-        }
-        if (dx == 0 && dy == 0) {
-            activeStatusText = when {
-                buttons == 0 -> "鼠标释放"
-                else -> buildList {
-                    if ((buttons and HidKeyCodes.MOUSE_LEFT) != 0) add("左键")
-                    if ((buttons and HidKeyCodes.MOUSE_RIGHT) != 0) add("右键")
-                    if ((buttons and HidKeyCodes.MOUSE_MIDDLE) != 0) add("中键")
-                }.joinToString("+")
-            }
-        }
-        latestOnUpdateMouse(buttons, dx.coerceIn(-127, 127), dy.coerceIn(-127, 127))
-    }
-
-    fun clearAllInputs() {
-        activeControlKeys.clear()
-        activeControlMouse.clear()
-        pressedUids.clear()
-        toggledUids.clear()
-        activeStatusText = "全键已释放"
-        latestOnReleaseAll()
-    }
+    var releaseSignal by remember(pad.id) { mutableIntStateOf(0) }
 
     DisposableEffect(activity, view, pad.orientationMode) {
         val originalOrientation = activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
@@ -165,7 +111,7 @@ fun CustomPadPlayOverlay(
             controller.hide(WindowInsetsCompat.Type.systemBars())
         }
         onDispose {
-            clearAllInputs()
+            onReleaseAll()
             if (window != null) {
                 window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -180,7 +126,8 @@ fun CustomPadPlayOverlay(
     }
 
     BackHandler {
-        clearAllInputs()
+        releaseSignal++
+        onReleaseAll()
         onExit()
     }
 
@@ -188,163 +135,280 @@ fun CustomPadPlayOverlay(
         modifier = Modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background
     ) {
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                val canvasW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
-                val canvasH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
+        Box(modifier = Modifier.fillMaxSize()) {
+            CustomPadInteractiveArea(
+                pad = pad,
+                hapticEnabled = hapticEnabled,
+                autoScale = false,
+                releaseSignal = releaseSignal,
+                onStatusChange = { activeStatusText = it },
+                onUpdateKeyboard = onUpdateKeyboard,
+                onUpdateMouse = onUpdateMouse,
+                onReleaseAll = onReleaseAll,
+                modifier = Modifier.fillMaxSize()
+            )
 
-                controls.forEach { spec ->
-                    when (spec.type) {
-                        PadControlType.KEY_BUTTON -> {
-                            PlayKeyButtonControl(
-                                spec = spec,
-                                canvasW = canvasW,
-                                canvasH = canvasH,
-                                isActive = pressedUids[spec.uid] == true || toggledUids[spec.uid] == true,
-                                isPressedForTurbo = pressedUids[spec.uid] == true,
-                                onTapHaptic = { haptics.tap() },
-                                onSetPressed = { down -> pressedUids[spec.uid] = down },
-                                onSetToggled = { next -> toggledUids[spec.uid] = next },
-                                isToggled = toggledUids[spec.uid] == true,
-                                onApplyKeyActive = { active ->
-                                    if (active) {
-                                        val keySet = if (spec.hidKeyCode != 0) setOf(spec.hidKeyCode) else emptySet()
-                                        activeControlKeys[spec.uid] = spec.modifierMask to keySet
-                                    } else {
-                                        activeControlKeys.remove(spec.uid)
-                                    }
-                                    syncKeyboard()
-                                }
-                            )
-                        }
-
-                        PadControlType.MOUSE_BUTTON -> {
-                            PlayMouseButtonControl(
-                                spec = spec,
-                                canvasW = canvasW,
-                                canvasH = canvasH,
-                                isActive = pressedUids[spec.uid] == true || toggledUids[spec.uid] == true,
-                                isPressedForTurbo = pressedUids[spec.uid] == true,
-                                onTapHaptic = { haptics.tap() },
-                                onSetPressed = { down -> pressedUids[spec.uid] = down },
-                                onSetToggled = { next -> toggledUids[spec.uid] = next },
-                                isToggled = toggledUids[spec.uid] == true,
-                                onApplyMouseActive = { active ->
-                                    if (active) {
-                                        activeControlMouse[spec.uid] = spec.mouseButtonMask
-                                    } else {
-                                        activeControlMouse.remove(spec.uid)
-                                    }
-                                    syncMouse(0, 0)
-                                }
-                            )
-                        }
-
-                        PadControlType.DPAD -> {
-                            PlayDpadControl(
-                                spec = spec,
-                                canvasW = canvasW,
-                                canvasH = canvasH,
-                                onTapHaptic = { haptics.tap() },
-                                onUpdateKeys = { keySet ->
-                                    if (keySet.isEmpty()) {
-                                        activeControlKeys.remove(spec.uid)
-                                    } else {
-                                        activeControlKeys[spec.uid] = 0 to keySet
-                                    }
-                                    syncKeyboard()
-                                }
-                            )
-                        }
-
-                        PadControlType.JOYSTICK -> {
-                            PlayJoystickControl(
-                                spec = spec,
-                                canvasW = canvasW,
-                                canvasH = canvasH,
-                                onTapHaptic = { haptics.tap() },
-                                onUpdateKeys = { keySet ->
-                                    if (keySet.isEmpty()) {
-                                        activeControlKeys.remove(spec.uid)
-                                    } else {
-                                        activeControlKeys[spec.uid] = 0 to keySet
-                                    }
-                                    syncKeyboard()
-                                },
-                                onSendMouseDelta = { dx, dy ->
-                                    syncMouse(dx, dy)
-                                }
-                            )
-                        }
-
-                        PadControlType.TOUCH_AIM -> {
-                            PlayTouchAimControl(
-                                spec = spec,
-                                canvasW = canvasW,
-                                canvasH = canvasH,
-                                onSendMouseDelta = { dx, dy ->
-                                    syncMouse(dx, dy)
-                                }
-                            )
-                        }
-                    }
-                }
-
-                Surface(
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.82f),
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = 8.dp, start = 12.dp, end = 12.dp)
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
+            Surface(
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.82f),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 8.dp, start = 12.dp, end = 12.dp)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    Text(
+                        text = "${pad.name} · $activeStatusText",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            haptics.tap()
+                            releaseSignal++
+                            onReleaseAll()
+                        },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        modifier = Modifier.height(32.dp)
                     ) {
-                        Text(
-                            text = "${pad.name} · $activeStatusText",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        OutlinedButton(
-                            onClick = {
-                                haptics.tap()
-                                clearAllInputs()
-                            },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                            modifier = Modifier.height(32.dp)
-                        ) {
-                            Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(14.dp))
-                            Spacer(Modifier.width(3.dp))
-                            Text("释放", style = MaterialTheme.typography.labelSmall)
-                        }
-                        FilledTonalButton(
-                            onClick = {
-                                clearAllInputs()
-                                onExit()
-                            },
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                            modifier = Modifier
-                                .height(32.dp)
-                                .testTag("custom_pad_exit_play")
-                        ) {
-                            Icon(Icons.Filled.Close, contentDescription = null, modifier = Modifier.size(14.dp))
-                            Spacer(Modifier.width(3.dp))
-                            Text("退出", style = MaterialTheme.typography.labelSmall)
-                        }
+                        Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(3.dp))
+                        Text("释放", style = MaterialTheme.typography.labelSmall)
+                    }
+                    FilledTonalButton(
+                        onClick = {
+                            releaseSignal++
+                            onReleaseAll()
+                            onExit()
+                        },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                        modifier = Modifier
+                            .height(32.dp)
+                            .testTag("custom_pad_exit_play")
+                    ) {
+                        Icon(Icons.Filled.Close, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(3.dp))
+                        Text("退出", style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+fun CustomPadInteractiveArea(
+    pad: CustomPadEntity,
+    hapticEnabled: Boolean,
+    autoScale: Boolean = false,
+    releaseSignal: Int = 0,
+    onStatusChange: (String) -> Unit = {},
+    onUpdateKeyboard: (Int, IntArray, String?) -> Unit,
+    onUpdateMouse: (Int, Int, Int) -> Unit,
+    onReleaseAll: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val haptics = rememberHapticController(hapticEnabled)
+    val controls = remember(pad.controlsJson) { CustomPadCodec.decodeControls(pad.controlsJson) }
+
+    val activeControlKeys = remember(pad.id) { mutableMapOf<String, Pair<Int, Set<Int>>>() }
+    val activeControlMouse = remember(pad.id) { mutableMapOf<String, Int>() }
+    val pressedUids = remember(pad.id) { mutableStateMapOf<String, Boolean>() }
+    val toggledUids = remember(pad.id) { mutableStateMapOf<String, Boolean>() }
+
+    val latestOnUpdateKeyboard by rememberUpdatedState(onUpdateKeyboard)
+    val latestOnUpdateMouse by rememberUpdatedState(onUpdateMouse)
+    val latestOnReleaseAll by rememberUpdatedState(onReleaseAll)
+    val latestOnStatusChange by rememberUpdatedState(onStatusChange)
+
+    fun clearAllInputs() {
+        activeControlKeys.clear()
+        activeControlMouse.clear()
+        pressedUids.clear()
+        toggledUids.clear()
+        latestOnStatusChange("全键已释放")
+        latestOnReleaseAll()
+    }
+
+    LaunchedEffect(releaseSignal) {
+        if (releaseSignal > 0) {
+            clearAllInputs()
+        }
+    }
+
+    DisposableEffect(pad.id) {
+        onDispose {
+            activeControlKeys.clear()
+            activeControlMouse.clear()
+            pressedUids.clear()
+            toggledUids.clear()
+            latestOnReleaseAll()
+        }
+    }
+
+    fun syncKeyboard() {
+        var modMask = 0
+        val keys = linkedSetOf<Int>()
+        activeControlKeys.values.forEach { (mods, set) ->
+            modMask = modMask or mods
+            keys.addAll(set)
+        }
+        val keyArray = keys.take(6).toIntArray()
+        val label = if (modMask == 0 && keyArray.isEmpty()) {
+            "释放"
+        } else if (keyArray.size <= 1) {
+            HidKeyCodes.formatShortcutLabel(modMask, keyArray.firstOrNull() ?: 0)
+        } else {
+            val prefix = if (modMask != 0) HidKeyCodes.formatShortcutLabel(modMask, 0) + "+" else ""
+            prefix + keyArray.joinToString("+") { HidKeyCodes.findKeyLabel(it) }
+        }
+        latestOnStatusChange(label)
+        latestOnUpdateKeyboard(modMask, keyArray, label)
+    }
+
+    fun syncMouse(dx: Int = 0, dy: Int = 0) {
+        var buttons = 0
+        activeControlMouse.values.forEach { mask ->
+            buttons = buttons or mask
+        }
+        if (dx == 0 && dy == 0) {
+            val status = when {
+                buttons == 0 -> "鼠标释放"
+                else -> buildList {
+                    if ((buttons and HidKeyCodes.MOUSE_LEFT) != 0) add("左键")
+                    if ((buttons and HidKeyCodes.MOUSE_RIGHT) != 0) add("右键")
+                    if ((buttons and HidKeyCodes.MOUSE_MIDDLE) != 0) add("中键")
+                }.joinToString("+")
+            }
+            latestOnStatusChange(status)
+        }
+        latestOnUpdateMouse(buttons, dx.coerceIn(-127, 127), dy.coerceIn(-127, 127))
+    }
+
+    BoxWithConstraints(modifier = modifier) {
+        val canvasW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+        val canvasH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
+        val scaleFactor = if (autoScale) {
+            minOf(maxWidth.value / 680f, maxHeight.value / 360f).coerceIn(0.45f, 1.0f)
+        } else {
+            1.0f
+        }
+
+        controls.forEach { spec ->
+            when (spec.type) {
+                PadControlType.KEY_BUTTON -> {
+                    PlayKeyButtonControl(
+                        spec = spec,
+                        scaleFactor = scaleFactor,
+                        canvasW = canvasW,
+                        canvasH = canvasH,
+                        isActive = pressedUids[spec.uid] == true || toggledUids[spec.uid] == true,
+                        isPressedForTurbo = pressedUids[spec.uid] == true,
+                        onTapHaptic = { haptics.tap() },
+                        onSetPressed = { down -> pressedUids[spec.uid] = down },
+                        onSetToggled = { next -> toggledUids[spec.uid] = next },
+                        isToggled = toggledUids[spec.uid] == true,
+                        onApplyKeyActive = { active ->
+                            if (active) {
+                                val keySet = if (spec.hidKeyCode != 0) setOf(spec.hidKeyCode) else emptySet()
+                                activeControlKeys[spec.uid] = spec.modifierMask to keySet
+                            } else {
+                                activeControlKeys.remove(spec.uid)
+                            }
+                            syncKeyboard()
+                        }
+                    )
+                }
+
+                PadControlType.MOUSE_BUTTON -> {
+                    PlayMouseButtonControl(
+                        spec = spec,
+                        scaleFactor = scaleFactor,
+                        canvasW = canvasW,
+                        canvasH = canvasH,
+                        isActive = pressedUids[spec.uid] == true || toggledUids[spec.uid] == true,
+                        isPressedForTurbo = pressedUids[spec.uid] == true,
+                        onTapHaptic = { haptics.tap() },
+                        onSetPressed = { down -> pressedUids[spec.uid] = down },
+                        onSetToggled = { next -> toggledUids[spec.uid] = next },
+                        isToggled = toggledUids[spec.uid] == true,
+                        onApplyMouseActive = { active ->
+                            if (active) {
+                                activeControlMouse[spec.uid] = spec.mouseButtonMask
+                            } else {
+                                activeControlMouse.remove(spec.uid)
+                            }
+                            syncMouse(0, 0)
+                        }
+                    )
+                }
+
+                PadControlType.DPAD -> {
+                    PlayDpadControl(
+                        spec = spec,
+                        scaleFactor = scaleFactor,
+                        canvasW = canvasW,
+                        canvasH = canvasH,
+                        onTapHaptic = { haptics.tap() },
+                        onUpdateKeys = { keySet ->
+                            if (keySet.isEmpty()) {
+                                activeControlKeys.remove(spec.uid)
+                            } else {
+                                activeControlKeys[spec.uid] = 0 to keySet
+                            }
+                            syncKeyboard()
+                        }
+                    )
+                }
+
+                PadControlType.JOYSTICK -> {
+                    PlayJoystickControl(
+                        spec = spec,
+                        scaleFactor = scaleFactor,
+                        canvasW = canvasW,
+                        canvasH = canvasH,
+                        onTapHaptic = { haptics.tap() },
+                        onUpdateKeys = { keySet ->
+                            if (keySet.isEmpty()) {
+                                activeControlKeys.remove(spec.uid)
+                            } else {
+                                activeControlKeys[spec.uid] = 0 to keySet
+                            }
+                            syncKeyboard()
+                        },
+                        onSendMouseDelta = { dx, dy ->
+                            syncMouse(dx, dy)
+                        }
+                    )
+                }
+
+                PadControlType.TOUCH_AIM -> {
+                    PlayTouchAimControl(
+                        spec = spec,
+                        scaleFactor = scaleFactor,
+                        canvasW = canvasW,
+                        canvasH = canvasH,
+                        onSendMouseDelta = { dx, dy ->
+                            syncMouse(dx, dy)
+                        }
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable
 private fun PlayKeyButtonControl(
     spec: PadControlSpec,
+    scaleFactor: Float,
     canvasW: Float,
     canvasH: Float,
     isActive: Boolean,
@@ -356,8 +420,10 @@ private fun PlayKeyButtonControl(
     onApplyKeyActive: (Boolean) -> Unit
 ) {
     val density = LocalDensity.current
-    val widthPx = with(density) { spec.widthDp.dp.toPx() }
-    val heightPx = with(density) { spec.heightDp.dp.toPx() }
+    val scaledW = (spec.widthDp * scaleFactor).coerceAtLeast(28f)
+    val scaledH = (spec.heightDp * scaleFactor).coerceAtLeast(28f)
+    val widthPx = with(density) { scaledW.dp.toPx() }
+    val heightPx = with(density) { scaledH.dp.toPx() }
     val offsetX = ((spec.xRatio * canvasW) - widthPx / 2f).roundToInt()
     val offsetY = ((spec.yRatio * canvasH) - heightPx / 2f).roundToInt()
     val accent = padAccentColor(spec.colorTag)
@@ -389,7 +455,7 @@ private fun PlayKeyButtonControl(
     Box(
         modifier = Modifier
             .offset { IntOffset(offsetX, offsetY) }
-            .size(spec.widthDp.dp, spec.heightDp.dp)
+            .size(scaledW.dp, scaledH.dp)
             .clip(shape)
             .background(
                 if (isActive) accent.copy(alpha = (spec.alpha * 0.85f).coerceIn(0.45f, 0.98f))
@@ -456,13 +522,13 @@ private fun PlayKeyButtonControl(
     ) {
         Text(
             text = spec.label.ifBlank { HidKeyCodes.formatShortcutLabel(spec.modifierMask, spec.hidKeyCode) },
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.labelMedium.copy(fontSize = (12f * scaleFactor.coerceAtLeast(0.72f)).sp),
             fontWeight = FontWeight.Bold,
             color = if (isActive) Color.White else MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(4.dp)
+            modifier = Modifier.padding(2.dp)
         )
     }
 }
@@ -470,6 +536,7 @@ private fun PlayKeyButtonControl(
 @Composable
 private fun PlayMouseButtonControl(
     spec: PadControlSpec,
+    scaleFactor: Float,
     canvasW: Float,
     canvasH: Float,
     isActive: Boolean,
@@ -481,8 +548,10 @@ private fun PlayMouseButtonControl(
     onApplyMouseActive: (Boolean) -> Unit
 ) {
     val density = LocalDensity.current
-    val widthPx = with(density) { spec.widthDp.dp.toPx() }
-    val heightPx = with(density) { spec.heightDp.dp.toPx() }
+    val scaledW = (spec.widthDp * scaleFactor).coerceAtLeast(28f)
+    val scaledH = (spec.heightDp * scaleFactor).coerceAtLeast(28f)
+    val widthPx = with(density) { scaledW.dp.toPx() }
+    val heightPx = with(density) { scaledH.dp.toPx() }
     val offsetX = ((spec.xRatio * canvasW) - widthPx / 2f).roundToInt()
     val offsetY = ((spec.yRatio * canvasH) - heightPx / 2f).roundToInt()
     val accent = padAccentColor(spec.colorTag)
@@ -514,7 +583,7 @@ private fun PlayMouseButtonControl(
     Box(
         modifier = Modifier
             .offset { IntOffset(offsetX, offsetY) }
-            .size(spec.widthDp.dp, spec.heightDp.dp)
+            .size(scaledW.dp, scaledH.dp)
             .clip(shape)
             .background(
                 if (isActive) accent.copy(alpha = (spec.alpha * 0.85f).coerceIn(0.45f, 0.98f))
@@ -581,13 +650,13 @@ private fun PlayMouseButtonControl(
     ) {
         Text(
             text = spec.label.ifBlank { "鼠标" },
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.labelMedium.copy(fontSize = (12f * scaleFactor.coerceAtLeast(0.72f)).sp),
             fontWeight = FontWeight.Bold,
             color = if (isActive) Color.White else MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(4.dp)
+            modifier = Modifier.padding(2.dp)
         )
     }
 }
@@ -616,14 +685,17 @@ private fun resolveDirectionalKeys(
 @Composable
 private fun PlayDpadControl(
     spec: PadControlSpec,
+    scaleFactor: Float,
     canvasW: Float,
     canvasH: Float,
     onTapHaptic: () -> Unit,
     onUpdateKeys: (Set<Int>) -> Unit
 ) {
     val density = LocalDensity.current
-    val widthPx = with(density) { spec.widthDp.dp.toPx() }
-    val heightPx = with(density) { spec.heightDp.dp.toPx() }
+    val scaledW = (spec.widthDp * scaleFactor).coerceAtLeast(64f)
+    val scaledH = (spec.heightDp * scaleFactor).coerceAtLeast(64f)
+    val widthPx = with(density) { scaledW.dp.toPx() }
+    val heightPx = with(density) { scaledH.dp.toPx() }
     val offsetX = ((spec.xRatio * canvasW) - widthPx / 2f).roundToInt()
     val offsetY = ((spec.yRatio * canvasH) - heightPx / 2f).roundToInt()
     val accent = padAccentColor(spec.colorTag)
@@ -636,7 +708,7 @@ private fun PlayDpadControl(
     Box(
         modifier = Modifier
             .offset { IntOffset(offsetX, offsetY) }
-            .size(spec.widthDp.dp, spec.heightDp.dp)
+            .size(scaledW.dp, scaledH.dp)
             .clip(shape)
             .background(accent.copy(alpha = spec.alpha * 0.24f))
             .border(
@@ -738,6 +810,7 @@ private fun DpadDirBadge(label: String, active: Boolean, accent: Color) {
 @Composable
 private fun PlayJoystickControl(
     spec: PadControlSpec,
+    scaleFactor: Float,
     canvasW: Float,
     canvasH: Float,
     onTapHaptic: () -> Unit,
@@ -745,8 +818,10 @@ private fun PlayJoystickControl(
     onSendMouseDelta: (Int, Int) -> Unit
 ) {
     val density = LocalDensity.current
-    val widthPx = with(density) { spec.widthDp.dp.toPx() }
-    val heightPx = with(density) { spec.heightDp.dp.toPx() }
+    val scaledW = (spec.widthDp * scaleFactor).coerceAtLeast(64f)
+    val scaledH = (spec.heightDp * scaleFactor).coerceAtLeast(64f)
+    val widthPx = with(density) { scaledW.dp.toPx() }
+    val heightPx = with(density) { scaledH.dp.toPx() }
     val offsetX = ((spec.xRatio * canvasW) - widthPx / 2f).roundToInt()
     val offsetY = ((spec.yRatio * canvasH) - heightPx / 2f).roundToInt()
     val accent = padAccentColor(spec.colorTag)
@@ -781,7 +856,7 @@ private fun PlayJoystickControl(
     Box(
         modifier = Modifier
             .offset { IntOffset(offsetX, offsetY) }
-            .size(spec.widthDp.dp, spec.heightDp.dp)
+            .size(scaledW.dp, scaledH.dp)
             .clip(CircleShape)
             .background(accent.copy(alpha = spec.alpha * 0.2f))
             .border(
@@ -848,7 +923,7 @@ private fun PlayJoystickControl(
         Box(
             modifier = Modifier
                 .offset { IntOffset(knobOffsetPx.x.roundToInt(), knobOffsetPx.y.roundToInt()) }
-                .size((spec.widthDp * 0.42f).dp)
+                .size((scaledW * 0.42f).dp)
                 .clip(CircleShape)
                 .background(accent.copy(alpha = (spec.alpha * 0.85f).coerceIn(0.45f, 0.98f)))
                 .border(1.5.dp, Color.White.copy(alpha = 0.85f), CircleShape),
@@ -856,7 +931,7 @@ private fun PlayJoystickControl(
         ) {
             Text(
                 text = spec.label.ifBlank { "摇杆" },
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = (10f * scaleFactor.coerceAtLeast(0.75f)).sp),
                 fontWeight = FontWeight.Bold,
                 color = Color.White,
                 maxLines = 1
@@ -868,13 +943,16 @@ private fun PlayJoystickControl(
 @Composable
 private fun PlayTouchAimControl(
     spec: PadControlSpec,
+    scaleFactor: Float,
     canvasW: Float,
     canvasH: Float,
     onSendMouseDelta: (Int, Int) -> Unit
 ) {
     val density = LocalDensity.current
-    val widthPx = with(density) { spec.widthDp.dp.toPx() }
-    val heightPx = with(density) { spec.heightDp.dp.toPx() }
+    val scaledW = (spec.widthDp * scaleFactor).coerceAtLeast(56f)
+    val scaledH = (spec.heightDp * scaleFactor).coerceAtLeast(48f)
+    val widthPx = with(density) { scaledW.dp.toPx() }
+    val heightPx = with(density) { scaledH.dp.toPx() }
     val offsetX = ((spec.xRatio * canvasW) - widthPx / 2f).roundToInt()
     val offsetY = ((spec.yRatio * canvasH) - heightPx / 2f).roundToInt()
     val accent = padAccentColor(spec.colorTag)
@@ -887,7 +965,7 @@ private fun PlayTouchAimControl(
     Box(
         modifier = Modifier
             .offset { IntOffset(offsetX, offsetY) }
-            .size(spec.widthDp.dp, spec.heightDp.dp)
+            .size(scaledW.dp, scaledH.dp)
             .clip(shape)
             .background(accent.copy(alpha = spec.alpha * if (isHeld) 0.34f else 0.16f))
             .border(
