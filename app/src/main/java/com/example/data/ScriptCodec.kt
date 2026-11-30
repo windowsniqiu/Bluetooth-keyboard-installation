@@ -54,6 +54,7 @@ object ScriptCodec {
         obj.put("description", item.script.description)
         obj.put("repeatCount", item.script.repeatCount)
         obj.put("defaultStepDelayMs", item.script.defaultStepDelayMs)
+        obj.put("speedMultiplier", item.script.speedMultiplier.toDouble())
         val stepsArray = JSONArray()
         item.orderedSteps.forEach { step ->
             val s = JSONObject()
@@ -76,11 +77,13 @@ object ScriptCodec {
         val description = obj.optString("description", "")
         val repeatCount = obj.optInt("repeatCount", 1).coerceIn(0, 999)
         val defaultDelay = obj.optInt("defaultStepDelayMs", 120).coerceIn(10, 10000)
+        val speedMultiplier = obj.optDouble("speedMultiplier", 1.0).toFloat().coerceIn(0.2f, 5.0f)
         val script = MacroScriptEntity(
             name = name,
             description = description,
             repeatCount = repeatCount,
-            defaultStepDelayMs = defaultDelay
+            defaultStepDelayMs = defaultDelay,
+            speedMultiplier = speedMultiplier
         )
         val stepsArray = obj.optJSONArray("steps") ?: JSONArray()
         val steps = buildList {

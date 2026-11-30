@@ -357,9 +357,11 @@ fun BlueDeckApp(viewModel: MainViewModel) {
                             ScriptsScreen(
                                 scripts = macroScripts,
                                 executionState = macroExecution,
+                                hapticEnabled = touchpadSettings.hapticFeedback,
                                 onRunScript = viewModel::runScript,
                                 onStopScript = viewModel::stopScript,
                                 onSaveScript = viewModel::saveScript,
+                                onUpdateScriptSpeed = viewModel::updateScriptSpeed,
                                 onDuplicateScript = viewModel::duplicateScript,
                                 onDeleteScript = viewModel::deleteScript
                             )

@@ -41,6 +41,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.roundToLong
 
 enum class KeyboardLayoutMode(val title: String) {
     QWERTY("主键盘"),
@@ -123,6 +125,7 @@ class MainViewModel(
 
     private var macroJob: Job? = null
     private var textJob: Job? = null
+    private val liveScriptSpeeds = ConcurrentHashMap<Long, Float>()
 
     private val mcpBridge = object : McpActionBridge {
         override suspend fun getStatusJson(): JSONObject {
@@ -581,6 +584,16 @@ class MainViewModel(
 
     // ==================== Macro Automation Scripts ====================
 
+    fun updateScriptSpeed(scriptId: Long, speed: Float, persist: Boolean = true) {
+        val clamped = ((speed.coerceIn(0.2f, 5.0f) * 10f).toInt().coerceIn(2, 50)) / 10f
+        liveScriptSpeeds[scriptId] = clamped
+        if (persist) {
+            viewModelScope.launch {
+                repository.updateScriptSpeed(scriptId, clamped)
+            }
+        }
+    }
+
     fun runScript(scriptWithSteps: MacroScriptWithSteps) {
         val steps = scriptWithSteps.orderedSteps
         if (steps.isEmpty()) return
@@ -594,6 +607,11 @@ class MainViewModel(
                 var loopIndex = 1
                 while (targetLoops == 0 || loopIndex <= targetLoops) {
                     steps.forEachIndexed { idx, step ->
+                        val activeSpeed = (
+                            liveScriptSpeeds[script.id]
+                                ?: macroScripts.value.firstOrNull { it.script.id == script.id }?.script?.speedMultiplier
+                                ?: script.speedMultiplier
+                            ).coerceIn(0.2f, 5.0f)
                         _macroExecution.value = MacroExecutionState(
                             isRunning = true,
                             scriptId = script.id,
@@ -604,7 +622,7 @@ class MainViewModel(
                             totalSteps = steps.size,
                             currentStepLabel = step.label
                         )
-                        executeSingleMacroStep(step)
+                        executeSingleMacroStep(step, activeSpeed)
                     }
                     loopIndex++
                 }
@@ -617,35 +635,36 @@ class MainViewModel(
         }
     }
 
-    private suspend fun executeSingleMacroStep(step: MacroStepEntity) {
+    private suspend fun executeSingleMacroStep(step: MacroStepEntity, speed: Float) {
+        val safeSpeed = speed.coerceIn(0.2f, 5.0f)
+        val scaledHoldMs = (step.holdMs / safeSpeed).roundToLong().coerceAtLeast(10L)
         when (MacroStepType.fromRaw(step.stepType)) {
             MacroStepType.KEY_COMBO -> {
                 hidController.tapKey(
                     modifierMask = step.modifierMask,
                     keyCode = step.hidKeyCode,
-                    holdMs = step.holdMs.toLong().coerceAtLeast(15L),
+                    holdMs = scaledHoldMs.coerceAtLeast(15L),
                     labelHint = step.label
                 )
             }
             MacroStepType.TEXT -> {
                 hidController.sendTextSequential(
                     text = step.textContent,
-                    charDelayMs = step.holdMs.toLong().coerceAtLeast(20L)
+                    charDelayMs = scaledHoldMs
                 )
             }
             MacroStepType.MEDIA -> {
                 if (step.consumerCode > 0) {
                     hidController.sendConsumerKey(
                         consumerCode = step.consumerCode,
-                        holdMs = step.holdMs.toLong().coerceAtLeast(20L)
+                        holdMs = scaledHoldMs.coerceAtLeast(15L)
                     )
                 }
             }
             MacroStepType.DELAY -> {
-                // Pure delay step
             }
         }
-        val postDelay = step.delayAfterMs.toLong().coerceAtLeast(0L)
+        val postDelay = (step.delayAfterMs / safeSpeed).roundToLong().coerceAtLeast(0L)
         if (postDelay > 0L) {
             delay(postDelay)
         }

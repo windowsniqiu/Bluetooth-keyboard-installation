@@ -326,12 +326,17 @@ private fun UsageGuideDialog(onDismiss: () -> Unit) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 GuideBlock(
                     title = "3. 触控板手势",
-                    body = "单指滑动移动指针；单指轻触为左键；单指长按或双指轻触为右键；双指上下滑动滚轮；双击第二下按住可拖拽选中；三指上滑触发 Win+Tab，三指下滑触发 Win+D；右侧滑条支持垂直精准滚动。"
+                    body = "单指滑动移动指针；单指轻触为左键；单指长按或双指轻触为右键；双指上下滑动滚轮；双击第二下按住可拖拽选中；支持一手按住底部鼠标左/右/中键的同时用另一指滑动触控板移动或拖拽窗口；三指上滑触发 Win+Tab，三指下滑触发 Win+D；右侧滑条支持垂直精准滚动。"
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 GuideBlock(
-                    title = "4. 快捷键与自动脚本",
-                    body = "“快捷键”支持自定义组合键一键触发；“脚本”支持按顺序录入按键、组合键、文本与延时，并可设置执行次数或无限循环。"
+                    title = "4. 快捷键与自动脚本（含倍速旋钮）",
+                    body = "“快捷键”支持自定义组合键一键触发；“脚本”支持按顺序录入按键、组合键、文本与延时，运行时高亮步骤会自动跟随滚动，并支持 JSON 导入/导出。\n每张脚本卡片右侧配有圆形倍速旋钮（默认 1.0X，范围 0.2X ~ 5.0X）：在圆形区域顺时针旋转可加快脚本执行速度（缩短步骤延时），逆时针旋转可放慢速度（延长延时），无需逐条修改步骤参数；双击旋钮可快速恢复 1.0X。"
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                GuideBlock(
+                    title = "5. 自定义游戏键位与 MCP 服务",
+                    body = "“自定义”支持自由摆放按键、摇杆、方向键、鼠标键与视角滑动区，点击“启动”可进入全屏操控，预设键位支持 JSON 文件或剪贴板导入导出；设置中可开启本地 MCP 服务器并调整端口，供外部客户端通过 HTTP/SSE 调用工具管理脚本与发送键鼠指令。"
                 )
             }
         },

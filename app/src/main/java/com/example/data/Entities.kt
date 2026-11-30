@@ -25,8 +25,9 @@ data class MacroScriptEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
     val description: String,
-    val repeatCount: Int = 1, // 0 = loop continuously until stopped
+    val repeatCount: Int = 1,
     val defaultStepDelayMs: Int = 120,
+    val speedMultiplier: Float = 1.0f,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis()
 )

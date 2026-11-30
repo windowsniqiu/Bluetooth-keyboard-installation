@@ -31,6 +31,9 @@ class InputRepository(
     suspend fun saveScript(script: MacroScriptEntity, steps: List<MacroStepEntity>): Long =
         macroScriptDao.saveScriptWithSteps(script, steps)
 
+    suspend fun updateScriptSpeed(scriptId: Long, speed: Float) =
+        macroScriptDao.updateSpeedMultiplier(scriptId, speed)
+
     suspend fun duplicateScript(source: MacroScriptWithSteps): Long {
         val clonedScript = source.script.copy(
             id = 0L,

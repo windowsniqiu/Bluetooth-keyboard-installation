@@ -47,6 +47,9 @@ interface MacroScriptDao {
     @Query("DELETE FROM macro_steps WHERE scriptId = :scriptId")
     suspend fun deleteStepsForScript(scriptId: Long)
 
+    @Query("UPDATE macro_scripts SET speedMultiplier = :speed WHERE id = :scriptId")
+    suspend fun updateSpeedMultiplier(scriptId: Long, speed: Float)
+
     @Query("DELETE FROM macro_scripts WHERE id = :scriptId")
     suspend fun deleteScriptById(scriptId: Long)
 

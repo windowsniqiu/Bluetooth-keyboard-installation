@@ -4,7 +4,10 @@ import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,6 +33,7 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -74,24 +78,36 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.MacroScriptEntity
 import com.example.data.MacroScriptWithSteps
 import com.example.data.MacroStepEntity
@@ -99,22 +115,33 @@ import com.example.data.MacroStepType
 import com.example.data.ScriptCodec
 import com.example.hid.HidKeyCodes
 import com.example.hid.KeyCategory
+import com.example.ui.util.rememberHapticController
 import com.example.viewmodel.MacroExecutionState
 import kotlinx.coroutines.launch
+import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
 @Composable
 fun ScriptsScreen(
     scripts: List<MacroScriptWithSteps>,
     executionState: MacroExecutionState,
+    hapticEnabled: Boolean = true,
     onRunScript: (MacroScriptWithSteps) -> Unit,
     onStopScript: () -> Unit,
     onSaveScript: (MacroScriptEntity, List<MacroStepEntity>) -> Unit,
+    onUpdateScriptSpeed: (scriptId: Long, speed: Float, persist: Boolean) -> Unit = { _, _, _ -> },
     onDuplicateScript: (MacroScriptWithSteps) -> Unit,
     onDeleteScript: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    val haptics = rememberHapticController(hapticEnabled)
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val gridState = rememberLazyGridState()
@@ -350,6 +377,11 @@ fun ScriptsScreen(
                                 isCreatingNew = false
                                 editingTarget = item
                             },
+                            onSpeedChange = { newSpeed, persist ->
+                                onUpdateScriptSpeed(item.script.id, newSpeed, persist)
+                            },
+                            onStepHaptic = { haptics.tap() },
+                            onResetHaptic = { haptics.longPress() },
                             onDuplicate = { onDuplicateScript(item) },
                             onExport = {
                                 val safeName = item.script.name.replace(Regex("[^a-zA-Z0-9\\u4e00-\\u9fa5_-]"), "_")
@@ -463,6 +495,9 @@ private fun MacroScriptCard(
     onRun: () -> Unit,
     onStop: () -> Unit,
     onEdit: () -> Unit,
+    onSpeedChange: (Float, Boolean) -> Unit,
+    onStepHaptic: () -> Unit,
+    onResetHaptic: () -> Unit,
     onDuplicate: () -> Unit,
     onExport: () -> Unit,
     onDelete: () -> Unit
@@ -499,74 +534,95 @@ private fun MacroScriptCard(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = item.script.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    if (item.script.description.isNotBlank()) {
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = item.script.description,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-
-                Text(
-                    text = "$loopLabel · ${steps.size} 步",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            if (steps.isNotEmpty()) {
-                LazyRow(
-                    state = stepRowState,
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    itemsIndexed(steps) { idx, step ->
-                        val isStepActive = isRunning && idx == activeStepIndex
-                        Surface(
-                            color = if (isStepActive) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.surfaceVariant
-                            },
-                            shape = RoundedCornerShape(4.dp),
-                            modifier = Modifier.border(
-                                width = if (isStepActive) 1.5.dp else 1.dp,
-                                color = if (isStepActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                                shape = RoundedCornerShape(4.dp)
-                            )
+                    Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "${idx + 1}. ${step.label}",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = if (isStepActive) FontWeight.Bold else FontWeight.Normal,
-                                color = if (isStepActive) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                                text = item.script.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f).padding(end = 6.dp)
                             )
-                        }
-                        if (idx < steps.lastIndex) {
-                            Spacer(Modifier.width(4.dp))
                             Text(
-                                text = "→",
+                                text = "$loopLabel · ${steps.size} 步",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+                        if (item.script.description.isNotBlank()) {
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = item.script.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    if (steps.isNotEmpty()) {
+                        LazyRow(
+                            state = stepRowState,
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            itemsIndexed(steps) { idx, step ->
+                                val isStepActive = isRunning && idx == activeStepIndex
+                                Surface(
+                                    color = if (isStepActive) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceVariant
+                                    },
+                                    shape = RoundedCornerShape(4.dp),
+                                    modifier = Modifier.border(
+                                        width = if (isStepActive) 1.5.dp else 1.dp,
+                                        color = if (isStepActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                        shape = RoundedCornerShape(4.dp)
+                                    )
+                                ) {
+                                    Text(
+                                        text = "${idx + 1}. ${step.label}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = if (isStepActive) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (isStepActive) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                                    )
+                                }
+                                if (idx < steps.lastIndex) {
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        text = "→",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
+
+                ScriptSpeedRotaryKnob(
+                    speed = item.script.speedMultiplier,
+                    onSpeedChange = onSpeedChange,
+                    onStepTick = onStepHaptic,
+                    onResetTick = onResetHaptic,
+                    modifier = Modifier.testTag("script_speed_knob_${item.script.id}")
+                )
             }
 
             Row(
@@ -634,6 +690,181 @@ private fun MacroScriptCard(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ScriptSpeedRotaryKnob(
+    speed: Float,
+    onSpeedChange: (Float, Boolean) -> Unit,
+    onStepTick: () -> Unit,
+    onResetTick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var displaySpeed by remember { mutableFloatStateOf(speed.coerceIn(0.2f, 5.0f)) }
+    var isDragging by remember { mutableStateOf(false) }
+    var dialPhaseDeg by remember { mutableFloatStateOf(((speed - 0.2f) / 4.8f).coerceIn(0f, 1f) * 270f) }
+    var lastTapMs by remember { mutableLongStateOf(0L) }
+
+    LaunchedEffect(speed, isDragging) {
+        if (!isDragging) {
+            val normalized = ((speed.coerceIn(0.2f, 5.0f) * 10f).roundToInt()) / 10f
+            displaySpeed = normalized
+            dialPhaseDeg = ((normalized - 0.2f) / 4.8f).coerceIn(0f, 1f) * 270f
+        }
+    }
+
+    val latestOnSpeedChange by rememberUpdatedState(onSpeedChange)
+    val latestOnStepTick by rememberUpdatedState(onStepTick)
+    val latestOnResetTick by rememberUpdatedState(onResetTick)
+
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val trackColor = MaterialTheme.colorScheme.outlineVariant
+    val knobSurfaceColor = MaterialTheme.colorScheme.surfaceVariant
+    val onSurfaceColor = MaterialTheme.colorScheme.onSurface
+    val onSurfaceVariantColor = MaterialTheme.colorScheme.onSurfaceVariant
+
+    val formattedSpeed = remember(displaySpeed) {
+        String.format(Locale.US, "%.1fX", displaySpeed)
+    }
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .size(68.dp)
+            .clip(CircleShape)
+            .semantics { contentDescription = "脚本倍速旋钮 $formattedSpeed" }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    isDragging = true
+                    val center = Offset(size.width / 2f, size.height / 2f)
+                    var prevAngle = atan2(
+                        (down.position.y - center.y).toDouble(),
+                        (down.position.x - center.x).toDouble()
+                    )
+                    var rawSpeed = displaySpeed
+                    var lastEmitted = ((rawSpeed * 10f).roundToInt()) / 10f
+                    var totalDragPx = 0f
+                    var prevPos = down.position
+
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull()
+                        if (change == null || !change.pressed) {
+                            change?.consume()
+                            break
+                        }
+                        val pos = change.position
+                        totalDragPx += hypot(pos.x - prevPos.x, pos.y - prevPos.y)
+                        prevPos = pos
+
+                        val distFromCenter = hypot(pos.x - center.x, pos.y - center.y)
+                        val currAngle = atan2(
+                            (pos.y - center.y).toDouble(),
+                            (pos.x - center.x).toDouble()
+                        )
+                        if (distFromCenter >= 8f) {
+                            var delta = currAngle - prevAngle
+                            while (delta > PI) delta -= 2.0 * PI
+                            while (delta < -PI) delta += 2.0 * PI
+
+                            val speedDelta = (delta / (2.0 * PI) * 2.4).toFloat()
+                            rawSpeed = (rawSpeed + speedDelta).coerceIn(0.2f, 5.0f)
+                            dialPhaseDeg += Math.toDegrees(delta).toFloat()
+
+                            val quantized = ((rawSpeed * 10f).roundToInt()).coerceIn(2, 50) / 10f
+                            if (quantized != lastEmitted) {
+                                lastEmitted = quantized
+                                displaySpeed = quantized
+                                latestOnStepTick()
+                                latestOnSpeedChange(quantized, false)
+                            }
+                        }
+                        prevAngle = currAngle
+                        change.consume()
+                    }
+
+                    isDragging = false
+                    if (totalDragPx < 10f) {
+                        val now = System.currentTimeMillis()
+                        if (now - lastTapMs <= 340L) {
+                            lastTapMs = 0L
+                            displaySpeed = 1.0f
+                            dialPhaseDeg = ((1.0f - 0.2f) / 4.8f) * 270f
+                            latestOnResetTick()
+                            latestOnSpeedChange(1.0f, true)
+                        } else {
+                            lastTapMs = now
+                            latestOnSpeedChange(displaySpeed, true)
+                        }
+                    } else {
+                        latestOnSpeedChange(displaySpeed, true)
+                    }
+                }
+            }
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val strokePx = 4.dp.toPx()
+            val inset = strokePx / 2f + 2.dp.toPx()
+            val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
+            val topLeft = Offset(inset, inset)
+
+            drawCircle(
+                color = knobSurfaceColor,
+                radius = size.minDimension / 2f - 5.dp.toPx()
+            )
+
+            drawArc(
+                color = trackColor,
+                startAngle = 135f,
+                sweepAngle = 270f,
+                useCenter = false,
+                topLeft = topLeft,
+                size = arcSize,
+                style = Stroke(width = strokePx, cap = StrokeCap.Round)
+            )
+
+            val progress = ((displaySpeed - 0.2f) / 4.8f).coerceIn(0f, 1f)
+            drawArc(
+                color = primaryColor,
+                startAngle = 135f,
+                sweepAngle = 270f * progress,
+                useCenter = false,
+                topLeft = topLeft,
+                size = arcSize,
+                style = Stroke(width = strokePx, cap = StrokeCap.Round)
+            )
+
+            val rad = Math.toRadians((135f + dialPhaseDeg).toDouble())
+            val markerRadius = size.minDimension / 2f - 10.dp.toPx()
+            val markerCenter = Offset(
+                x = size.width / 2f + (cos(rad) * markerRadius).toFloat(),
+                y = size.height / 2f + (sin(rad) * markerRadius).toFloat()
+            )
+            drawCircle(
+                color = if (displaySpeed != 1.0f || isDragging) primaryColor else onSurfaceVariantColor,
+                radius = 3.dp.toPx(),
+                center = markerCenter
+            )
+        }
+
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = formattedSpeed,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp
+                ),
+                color = if (displaySpeed != 1.0f) primaryColor else onSurfaceColor
+            )
+            Text(
+                text = "倍速",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                color = onSurfaceVariantColor
+            )
         }
     }
 }
