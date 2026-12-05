@@ -45,6 +45,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -61,6 +62,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination.Companion.hierarchy
@@ -206,6 +210,20 @@ fun BlueDeckApp(viewModel: MainViewModel) {
     val editingCustomPad by viewModel.editingCustomPad.collectAsStateWithLifecycle()
     val playingCustomPad by viewModel.playingCustomPad.collectAsStateWithLifecycle()
     val mcpStatus by viewModel.mcpStatus.collectAsStateWithLifecycle()
+    val isKeepAliveRunning by viewModel.isKeepAliveRunning.collectAsStateWithLifecycle()
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, viewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.onAppForegrounded()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
 
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
@@ -427,6 +445,7 @@ fun BlueDeckApp(viewModel: MainViewModel) {
                                 settings = touchpadSettings,
                                 hidState = hidState,
                                 mcpStatus = mcpStatus,
+                                isKeepAliveRunning = isKeepAliveRunning,
                                 onSetThemeMode = viewModel::setThemeMode,
                                 onSetThemeColor = viewModel::setThemeColor,
                                 onSetCustomThemeColor = viewModel::setCustomThemeColor,
@@ -441,6 +460,9 @@ fun BlueDeckApp(viewModel: MainViewModel) {
                                 onSetTapToClick = viewModel::setTapToClick,
                                 onSetHapticFeedback = viewModel::setHapticFeedback,
                                 onSetCustomPadLaunchMode = viewModel::setCustomPadLaunchMode,
+                                onSetBackgroundKeepAlive = viewModel::setBackgroundKeepAlive,
+                                onSetAutoReconnect = viewModel::setAutoReconnect,
+                                onSetHidHeartbeatKeepAlive = viewModel::setHidHeartbeatKeepAlive,
                                 onSetMcpServerEnabled = viewModel::setMcpServerEnabled,
                                 onSetMcpServerPort = viewModel::setMcpServerPort,
                                 onOpenBluetoothSheet = {
@@ -483,6 +505,8 @@ fun BlueDeckApp(viewModel: MainViewModel) {
         BluetoothConnectionSheet(
             hidState = hidState,
             requiredPermissions = viewModel.requiredPermissions(),
+            isKeepAliveRunning = isKeepAliveRunning,
+            backgroundKeepAliveEnabled = touchpadSettings.backgroundKeepAlive,
             onDismiss = { showBluetoothSheet = false },
             onPermissionsGranted = viewModel::onPermissionsResult,
             onRefresh = viewModel::refreshBluetooth,

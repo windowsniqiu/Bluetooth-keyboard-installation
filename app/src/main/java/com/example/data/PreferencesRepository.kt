@@ -111,7 +111,10 @@ data class TouchpadSettings(
     val backgroundBlur: Float = 0f,
     val mcpServerEnabled: Boolean = false,
     val mcpServerPort: Int = 8765,
-    val customPadLaunchMode: CustomPadLaunchMode = CustomPadLaunchMode.ASK
+    val customPadLaunchMode: CustomPadLaunchMode = CustomPadLaunchMode.ASK,
+    val backgroundKeepAlive: Boolean = true,
+    val autoReconnect: Boolean = true,
+    val hidHeartbeatKeepAlive: Boolean = true
 ) {
     fun resolveBackground(isLandscape: Boolean): ActiveBackgroundMedia {
         val (path, type) = when (backgroundOrientationMode) {
@@ -155,6 +158,9 @@ class PreferencesRepository(context: Context) {
         val MCP_SERVER_ENABLED = booleanPreferencesKey("mcp_server_enabled")
         val MCP_SERVER_PORT = intPreferencesKey("mcp_server_port")
         val CUSTOM_PAD_LAUNCH_MODE = stringPreferencesKey("custom_pad_launch_mode")
+        val BACKGROUND_KEEP_ALIVE = booleanPreferencesKey("background_keep_alive")
+        val AUTO_RECONNECT = booleanPreferencesKey("auto_reconnect")
+        val HID_HEARTBEAT_KEEP_ALIVE = booleanPreferencesKey("hid_heartbeat_keep_alive")
     }
 
     val settingsFlow: Flow<TouchpadSettings> = dataStore.data.map { prefs ->
@@ -179,7 +185,10 @@ class PreferencesRepository(context: Context) {
             backgroundBlur = (prefs[Keys.BG_BLUR] ?: 0f).coerceIn(0f, 25f),
             mcpServerEnabled = prefs[Keys.MCP_SERVER_ENABLED] ?: false,
             mcpServerPort = (prefs[Keys.MCP_SERVER_PORT] ?: 8765).coerceIn(1024, 65535),
-            customPadLaunchMode = CustomPadLaunchMode.fromName(prefs[Keys.CUSTOM_PAD_LAUNCH_MODE])
+            customPadLaunchMode = CustomPadLaunchMode.fromName(prefs[Keys.CUSTOM_PAD_LAUNCH_MODE]),
+            backgroundKeepAlive = prefs[Keys.BACKGROUND_KEEP_ALIVE] ?: true,
+            autoReconnect = prefs[Keys.AUTO_RECONNECT] ?: true,
+            hidHeartbeatKeepAlive = prefs[Keys.HID_HEARTBEAT_KEEP_ALIVE] ?: true
         )
     }
 
@@ -259,6 +268,18 @@ class PreferencesRepository(context: Context) {
 
     suspend fun setCustomPadLaunchMode(mode: CustomPadLaunchMode) {
         dataStore.edit { it[Keys.CUSTOM_PAD_LAUNCH_MODE] = mode.name }
+    }
+
+    suspend fun setBackgroundKeepAlive(enabled: Boolean) {
+        dataStore.edit { it[Keys.BACKGROUND_KEEP_ALIVE] = enabled }
+    }
+
+    suspend fun setAutoReconnect(enabled: Boolean) {
+        dataStore.edit { it[Keys.AUTO_RECONNECT] = enabled }
+    }
+
+    suspend fun setHidHeartbeatKeepAlive(enabled: Boolean) {
+        dataStore.edit { it[Keys.HID_HEARTBEAT_KEEP_ALIVE] = enabled }
     }
 
     suspend fun saveBackgroundFromUri(slot: BackgroundSlot, uri: Uri): Boolean = withContext(Dispatchers.IO) {

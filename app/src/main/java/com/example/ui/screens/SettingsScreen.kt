@@ -1,11 +1,16 @@
 package com.example.ui.screens
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -47,6 +52,7 @@ import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.SportsEsports
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.Wallpaper
 import androidx.compose.material3.AlertDialog
@@ -115,6 +121,7 @@ fun SettingsScreen(
     settings: TouchpadSettings,
     hidState: HidConnectionState,
     mcpStatus: McpServerStatus,
+    isKeepAliveRunning: Boolean = false,
     onSetThemeMode: (AppThemeMode) -> Unit,
     onSetThemeColor: (AppThemeColor) -> Unit,
     onSetCustomThemeColor: (Int) -> Unit,
@@ -129,6 +136,9 @@ fun SettingsScreen(
     onSetTapToClick: (Boolean) -> Unit,
     onSetHapticFeedback: (Boolean) -> Unit,
     onSetCustomPadLaunchMode: (CustomPadLaunchMode) -> Unit,
+    onSetBackgroundKeepAlive: (Boolean) -> Unit = {},
+    onSetAutoReconnect: (Boolean) -> Unit = {},
+    onSetHidHeartbeatKeepAlive: (Boolean) -> Unit = {},
     onSetMcpServerEnabled: (Boolean) -> Unit,
     onSetMcpServerPort: (Int) -> Unit,
     onOpenBluetoothSheet: () -> Unit,
@@ -215,6 +225,14 @@ fun SettingsScreen(
                         cardColor = cardColor,
                         onOpenBluetoothSheet = onOpenBluetoothSheet
                     )
+                    BackgroundKeepAliveSection(
+                        settings = settings,
+                        isKeepAliveRunning = isKeepAliveRunning,
+                        cardColor = cardColor,
+                        onSetBackgroundKeepAlive = onSetBackgroundKeepAlive,
+                        onSetAutoReconnect = onSetAutoReconnect,
+                        onSetHidHeartbeatKeepAlive = onSetHidHeartbeatKeepAlive
+                    )
                     McpServerSection(
                         enabled = settings.mcpServerEnabled,
                         port = settings.mcpServerPort,
@@ -270,6 +288,14 @@ fun SettingsScreen(
                     hidState = hidState,
                     cardColor = cardColor,
                     onOpenBluetoothSheet = onOpenBluetoothSheet
+                )
+                BackgroundKeepAliveSection(
+                    settings = settings,
+                    isKeepAliveRunning = isKeepAliveRunning,
+                    cardColor = cardColor,
+                    onSetBackgroundKeepAlive = onSetBackgroundKeepAlive,
+                    onSetAutoReconnect = onSetAutoReconnect,
+                    onSetHidHeartbeatKeepAlive = onSetHidHeartbeatKeepAlive
                 )
                 McpServerSection(
                     enabled = settings.mcpServerEnabled,
@@ -364,6 +390,11 @@ private fun UsageGuideDialog(onDismiss: () -> Unit) {
                 GuideBlock(
                     title = "6. 自定义启动加载界面 (Boot Loading Screen)",
                     body = "编译后的安装包主目录下包含 Boot Loading Screen/boot.txt（默认禁用，保持灰色快速启动）。如需自定义开屏，可将图片或视频放入安装包内的 Boot Loading Screen 文件夹，并在 boot.txt 中设置 enabled = true。\n支持：自由编排图片与视频播放顺序（先图后视频、先视频后图或多段组合）、单独设定时长（如 2.5s / 3000ms / full）、画面裁剪模式（crop / fit）、静音开关，以及结束规则（fixed_time 特定时间结束 / on_app_loaded 应用加载完立即关闭 / wait_both 等加载与播放均完成 / video_complete 等媒体播完）。"
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                GuideBlock(
+                    title = "7. 后台保活与防断开",
+                    body = "连接电脑后会自动启用蓝牙设备前台保活服务，并通过空闲静默心跳与断线自动重连防止切后台被系统冻结断开。若在部分手机上长时间锁屏后仍被省电策略限制，请在“设置 → 后台保活与防断开”中点击“设为不受限制”，将本应用的电池优化改为“无限制 / 不优化”。"
                 )
             }
         },
@@ -1279,6 +1310,211 @@ private fun CustomPadLaunchSection(
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 2.dp)
                 ) {
                     Text(if (canDrawOverlays) "管理权限" else "去授权", style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BackgroundKeepAliveSection(
+    settings: TouchpadSettings,
+    isKeepAliveRunning: Boolean,
+    cardColor: Color,
+    onSetBackgroundKeepAlive: (Boolean) -> Unit,
+    onSetAutoReconnect: (Boolean) -> Unit,
+    onSetHidHeartbeatKeepAlive: (Boolean) -> Unit
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    fun checkIgnoringBattery(): Boolean {
+        val pm = context.getSystemService(PowerManager::class.java)
+        return pm?.isIgnoringBatteryOptimizations(context.packageName) == true
+    }
+
+    fun checkNotificationGranted(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+    }
+
+    var ignoringBattery by remember { mutableStateOf(checkIgnoringBattery()) }
+    var notifGranted by remember { mutableStateOf(checkNotificationGranted()) }
+
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                ignoringBattery = checkIgnoringBattery()
+                notifGranted = checkNotificationGranted()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    val batteryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        ignoringBattery = checkIgnoringBattery()
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        notifGranted = granted
+    }
+
+    Surface(
+        color = cardColor,
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(
+                width = 1.dp,
+                color = if (isKeepAliveRunning) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                shape = MaterialTheme.shapes.medium
+            )
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.VerifiedUser,
+                        contentDescription = null,
+                        tint = if (isKeepAliveRunning) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(19.dp)
+                    )
+                    Text(
+                        text = "后台保活与防断开",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                Text(
+                    text = when {
+                        isKeepAliveRunning -> "保活运行中"
+                        settings.backgroundKeepAlive -> "待连接自动启动"
+                        else -> "已关闭"
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (isKeepAliveRunning) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            PlainSwitchRow(
+                title = "后台前台服务保活",
+                checked = settings.backgroundKeepAlive,
+                onCheckedChange = onSetBackgroundKeepAlive
+            )
+
+            PlainSwitchRow(
+                title = "断线自动重连",
+                checked = settings.autoReconnect,
+                onCheckedChange = onSetAutoReconnect
+            )
+
+            PlainSwitchRow(
+                title = "空闲心跳保活（防蓝牙休眠）",
+                checked = settings.hidHeartbeatKeepAlive,
+                onCheckedChange = onSetHidHeartbeatKeepAlive
+            )
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text(
+                        text = "系统电池优化白名单",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = if (ignoringBattery) "已设为不受限制 · 后台不易被杀" else "建议将本应用设为“无限制 / 不优化”",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (ignoringBattery) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                OutlinedButton(
+                    onClick = {
+                        val batteryIntent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                        val fallbackIntent = Intent(
+                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.parse("package:${context.packageName}")
+                        )
+                        try {
+                            batteryLauncher.launch(batteryIntent)
+                        } catch (_: Exception) {
+                            batteryLauncher.launch(fallbackIntent)
+                        }
+                    },
+                    modifier = Modifier
+                        .height(34.dp)
+                        .testTag("settings_battery_optimization_button"),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 2.dp)
+                ) {
+                    Text(if (ignoringBattery) "已优化" else "去设置", style = MaterialTheme.typography.labelSmall)
+                }
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(
+                            text = "保活状态栏通知权限",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = if (notifGranted) "已允许 · 可显示快捷断开与重置通知" else "开启后可在通知栏查看连接状态与快捷释放",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (notifGranted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (!notifGranted) {
+                        OutlinedButton(
+                            onClick = {
+                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            },
+                            modifier = Modifier
+                                .height(34.dp)
+                                .testTag("settings_notification_permission_button"),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 2.dp)
+                        ) {
+                            Text("去允许", style = MaterialTheme.typography.labelSmall)
+                        }
+                    } else {
+                        Text(
+                            text = "已开启",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
             }
         }

@@ -23,7 +23,9 @@ import com.example.data.ShortcutEntity
 import com.example.data.TouchpadSettings
 import com.example.hid.BluetoothHidController
 import com.example.hid.HidConnectionState
+import com.example.hid.HidKeepAliveService
 import com.example.hid.HidKeyCodes
+import com.example.hid.HostConnectionStatus
 import com.example.mcp.LocalMcpServer
 import com.example.mcp.McpActionBridge
 import com.example.mcp.McpServerStatus
@@ -35,6 +37,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -76,11 +79,13 @@ data class MacroExecutionState(
 )
 
 class MainViewModel(
+    private val appContext: Context,
     private val hidController: BluetoothHidController,
     private val repository: InputRepository
 ) : ViewModel() {
 
     val hidState: StateFlow<HidConnectionState> = hidController.state
+    val isKeepAliveRunning: StateFlow<Boolean> = HidKeepAliveService.runningFlow
 
     val touchpadSettings: StateFlow<TouchpadSettings> = repository.preferencesRepository.settingsFlow
         .stateIn(
@@ -346,12 +351,52 @@ class MainViewModel(
                     }
                 }
         }
+        viewModelScope.launch {
+            repository.preferencesRepository.settingsFlow
+                .map { it.autoReconnect }
+                .distinctUntilChanged()
+                .collect { enabled ->
+                    hidController.setAutoReconnectEnabled(enabled)
+                }
+        }
+        viewModelScope.launch {
+            combine(
+                repository.preferencesRepository.settingsFlow,
+                hidController.state,
+                mcpServer.status,
+                CustomPadOverlayService.runningFlow
+            ) { settings, hid, mcp, overlayRunning ->
+                val sessionActive = hid.hasSessionTarget ||
+                    hid.connectionStatus == HostConnectionStatus.CONNECTED ||
+                    hid.connectionStatus == HostConnectionStatus.CONNECTING ||
+                    overlayRunning ||
+                    mcp.isRunning
+                val shouldRun = settings.backgroundKeepAlive &&
+                    hid.hasPermissions &&
+                    hid.bluetoothEnabled &&
+                    sessionActive
+                Triple(shouldRun, settings.hidHeartbeatKeepAlive, hid.hasPermissions)
+            }
+                .distinctUntilChanged()
+                .collect { (shouldRun, heartbeatEnabled, hasPerm) ->
+                    HidKeepAliveService.sync(
+                        context = appContext,
+                        shouldRun = shouldRun,
+                        heartbeatEnabled = heartbeatEnabled,
+                        hasBluetoothPermission = hasPerm
+                    )
+                }
+        }
         hidController.registerHidApp()
     }
 
     // ==================== Bluetooth HID Connection ====================
 
     fun requiredPermissions(): Array<String> = hidController.requiredPermissions()
+
+    fun onAppForegrounded() {
+        hidController.onAppForegrounded()
+    }
 
     fun onPermissionsResult() {
         hidController.refreshState()
@@ -567,6 +612,18 @@ class MainViewModel(
         viewModelScope.launch { repository.preferencesRepository.setCustomPadLaunchMode(mode) }
     }
 
+    fun setBackgroundKeepAlive(enabled: Boolean) {
+        viewModelScope.launch { repository.preferencesRepository.setBackgroundKeepAlive(enabled) }
+    }
+
+    fun setAutoReconnect(enabled: Boolean) {
+        viewModelScope.launch { repository.preferencesRepository.setAutoReconnect(enabled) }
+    }
+
+    fun setHidHeartbeatKeepAlive(enabled: Boolean) {
+        viewModelScope.launch { repository.preferencesRepository.setHidHeartbeatKeepAlive(enabled) }
+    }
+
     // ==================== Custom Shortcuts ====================
 
     fun triggerShortcut(shortcut: ShortcutEntity) {
@@ -778,10 +835,8 @@ class MainViewModel(
         mcpServer.stop()
         macroJob?.cancel()
         textJob?.cancel()
-        if (!CustomPadOverlayService.isRunning) {
+        if (!CustomPadOverlayService.isRunning && !HidKeepAliveService.isRunning) {
             hidController.release()
-        } else {
-            hidController.releaseAll()
         }
     }
 
@@ -800,7 +855,7 @@ class MainViewModel(
                         prefs
                     )
                     val hid = BluetoothHidController.getInstance(appContext)
-                    return MainViewModel(hid, repo) as T
+                    return MainViewModel(appContext, hid, repo) as T
                 }
             }
     }

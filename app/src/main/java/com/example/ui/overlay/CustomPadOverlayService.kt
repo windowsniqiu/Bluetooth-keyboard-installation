@@ -74,6 +74,8 @@ import com.example.hid.BluetoothHidController
 import com.example.ui.screens.CustomPadInteractiveArea
 import com.example.ui.theme.BlueDeckTheme
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlin.math.roundToInt
 
 class CustomPadOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStateRegistryOwner {
@@ -106,6 +108,7 @@ class CustomPadOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, 
     override fun onCreate() {
         super.onCreate()
         isRunning = true
+        _runningFlow.value = true
         savedStateController.performRestore(null)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
@@ -240,6 +243,7 @@ class CustomPadOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, 
     override fun onDestroy() {
         super.onDestroy()
         isRunning = false
+        _runningFlow.value = false
         hidController.releaseAll()
         overlayView?.let { view ->
             try {
@@ -260,6 +264,9 @@ class CustomPadOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, 
         @Volatile
         var isRunning: Boolean = false
             private set
+
+        private val _runningFlow = MutableStateFlow(false)
+        val runningFlow: StateFlow<Boolean> = _runningFlow.asStateFlow()
 
         private const val ACTION_STOP = "com.example.action.STOP_PAD_OVERLAY"
         private const val EXTRA_PAD_ID = "pad_id"

@@ -20,6 +20,10 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <!-- Mark Bluetooth optional so non-BT devices/emulators can still install and configure shortcuts/scripts -->
     <uses-feature
@@ -51,6 +55,10 @@
         <service
             android:name=".ui.overlay.CustomPadOverlayService"
             android:exported="false" />
+        <service
+            android:name=".hid.HidKeepAliveService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
     </application>
 
 </manifest>

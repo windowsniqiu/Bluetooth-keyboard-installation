@@ -15,14 +15,21 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -60,7 +67,8 @@ data class HidConnectionState(
     val lastPacketPreview: String = "等待输入指令",
     val packetCount: Long = 0L,
     val recentLogs: List<HidLogEntry> = emptyList(),
-    val statusError: String? = null
+    val statusError: String? = null,
+    val hasSessionTarget: Boolean = false
 )
 
 class BluetoothHidController(context: Context) {
@@ -70,11 +78,24 @@ class BluetoothHidController(context: Context) {
         appContext.getSystemService(BluetoothManager::class.java)
     private val bluetoothAdapter: BluetoothAdapter? = bluetoothManager?.adapter
     private val hidExecutor = Executors.newSingleThreadExecutor()
+    private val controllerScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val timeFormatter = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
 
     private var hidDeviceProxy: BluetoothHidDevice? = null
     private var connectedDevice: BluetoothDevice? = null
     private var isReceiverRegistered = false
+    private var isRegisteringProxy = false
+
+    @Volatile
+    private var userRequestedDisconnect = false
+    @Volatile
+    private var autoReconnectEnabled = true
+    @Volatile
+    private var lastTargetAddress: String? = null
+    @Volatile
+    private var lastReportSentAtMs: Long = 0L
+
+    private var reconnectJob: Job? = null
 
     private val _state = MutableStateFlow(HidConnectionState())
     val state: StateFlow<HidConnectionState> = _state.asStateFlow()
@@ -82,7 +103,28 @@ class BluetoothHidController(context: Context) {
     private val btReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
-                BluetoothAdapter.ACTION_STATE_CHANGED,
+                BluetoothAdapter.ACTION_STATE_CHANGED -> {
+                    val btState = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
+                    if (btState == BluetoothAdapter.STATE_OFF || btState == BluetoothAdapter.STATE_TURNING_OFF) {
+                        reconnectJob?.cancel()
+                        hidDeviceProxy = null
+                        connectedDevice = null
+                        isRegisteringProxy = false
+                        _state.update {
+                            it.copy(
+                                appRegistered = false,
+                                connectionStatus = HostConnectionStatus.DISCONNECTED,
+                                connectedHostName = null,
+                                connectedHostAddress = null,
+                                hasSessionTarget = false
+                            )
+                        }
+                    }
+                    refreshState()
+                    if (bluetoothAdapter?.isEnabled == true && hasBluetoothPermissions() && hidDeviceProxy == null) {
+                        registerHidApp()
+                    }
+                }
                 BluetoothDevice.ACTION_BOND_STATE_CHANGED -> {
                     refreshState()
                     if (bluetoothAdapter?.isEnabled == true && hasBluetoothPermissions() && hidDeviceProxy == null) {
@@ -170,6 +212,28 @@ class BluetoothHidController(context: Context) {
         }
     }
 
+    fun setAutoReconnectEnabled(enabled: Boolean) {
+        autoReconnectEnabled = enabled
+        if (!enabled) {
+            reconnectJob?.cancel()
+        }
+    }
+
+    fun onAppForegrounded() {
+        refreshState()
+        val adapter = bluetoothAdapter ?: return
+        if (!hasBluetoothPermissions() || !adapter.isEnabled) return
+        if (hidDeviceProxy == null || !_state.value.appRegistered) {
+            registerHidApp()
+        } else if (!userRequestedDisconnect &&
+            autoReconnectEnabled &&
+            lastTargetAddress != null &&
+            _state.value.connectionStatus == HostConnectionStatus.DISCONNECTED
+        ) {
+            scheduleAutoReconnect(initialDelayMs = 400L)
+        }
+    }
+
     fun registerHidApp() {
         refreshState()
         val adapter = bluetoothAdapter ?: return
@@ -179,12 +243,25 @@ class BluetoothHidController(context: Context) {
         }
         if (!hasBluetoothPermissions() || !adapter.isEnabled) return
         if (hidDeviceProxy != null && _state.value.appRegistered) return
+        if (isRegisteringProxy && hidDeviceProxy == null) return
 
+        val existingProxy = hidDeviceProxy
+        if (existingProxy != null && !_state.value.appRegistered) {
+            registerAppDescriptor(existingProxy)
+            return
+        }
+
+        isRegisteringProxy = true
         try {
-            adapter.getProfileProxy(appContext, profileListener, BluetoothProfile.HID_DEVICE)
+            val requested = adapter.getProfileProxy(appContext, profileListener, BluetoothProfile.HID_DEVICE)
+            if (!requested) {
+                isRegisteringProxy = false
+            }
         } catch (e: SecurityException) {
+            isRegisteringProxy = false
             _state.update { it.copy(statusError = "缺少蓝牙连接权限，请授予权限后重试") }
         } catch (e: Exception) {
+            isRegisteringProxy = false
             _state.update { it.copy(statusError = "初始化蓝牙 HID 失败: ${e.message}") }
         }
     }
@@ -192,6 +269,7 @@ class BluetoothHidController(context: Context) {
     private val profileListener = object : BluetoothProfile.ServiceListener {
         override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
             if (profile != BluetoothProfile.HID_DEVICE) return
+            isRegisteringProxy = false
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 val hidDevice = proxy as? BluetoothHidDevice ?: return
                 hidDeviceProxy = hidDevice
@@ -201,6 +279,7 @@ class BluetoothHidController(context: Context) {
 
         override fun onServiceDisconnected(profile: Int) {
             if (profile == BluetoothProfile.HID_DEVICE) {
+                isRegisteringProxy = false
                 hidDeviceProxy = null
                 connectedDevice = null
                 _state.update {
@@ -210,6 +289,15 @@ class BluetoothHidController(context: Context) {
                         connectedHostName = null,
                         connectedHostAddress = null
                     )
+                }
+                if (!userRequestedDisconnect &&
+                    autoReconnectEnabled &&
+                    lastTargetAddress != null &&
+                    bluetoothAdapter?.isEnabled == true &&
+                    hasBluetoothPermissions()
+                ) {
+                    appendLog("HID 通道被系统重置，正在自动恢复连接...", isLive = false)
+                    scheduleAutoReconnect(initialDelayMs = 1000L)
                 }
             }
         }
@@ -240,11 +328,13 @@ class BluetoothHidController(context: Context) {
                 super.onAppStatusChanged(pluggedDevice, registered)
                 if (registered && pluggedDevice != null) {
                     connectedDevice = pluggedDevice
+                    lastTargetAddress = pluggedDevice.address
                 }
                 _state.update {
                     it.copy(
                         appRegistered = registered,
-                        statusError = if (registered) null else "HID 服务注册已停止"
+                        statusError = if (registered) null else "HID 服务注册已停止",
+                        hasSessionTarget = it.hasSessionTarget || (registered && pluggedDevice != null)
                     )
                 }
                 appendLog(
@@ -252,6 +342,14 @@ class BluetoothHidController(context: Context) {
                     isLive = registered
                 )
                 refreshState()
+                if (registered &&
+                    !userRequestedDisconnect &&
+                    autoReconnectEnabled &&
+                    lastTargetAddress != null &&
+                    _state.value.connectionStatus == HostConnectionStatus.DISCONNECTED
+                ) {
+                    scheduleAutoReconnect(initialDelayMs = 600L)
+                }
             }
 
             override fun onConnectionStateChanged(device: BluetoothDevice?, state: Int) {
@@ -259,6 +357,10 @@ class BluetoothHidController(context: Context) {
                 val status = when (state) {
                     BluetoothProfile.STATE_CONNECTED -> {
                         connectedDevice = device
+                        device?.address?.let { lastTargetAddress = it }
+                        userRequestedDisconnect = false
+                        reconnectJob?.cancel()
+                        lastReportSentAtMs = SystemClock.elapsedRealtime()
                         HostConnectionStatus.CONNECTED
                     }
                     BluetoothProfile.STATE_CONNECTING -> HostConnectionStatus.CONNECTING
@@ -280,7 +382,8 @@ class BluetoothHidController(context: Context) {
                         connectionStatus = status,
                         connectedHostName = if (status == HostConnectionStatus.CONNECTED || status == HostConnectionStatus.CONNECTING) deviceName else null,
                         connectedHostAddress = if (status == HostConnectionStatus.CONNECTED || status == HostConnectionStatus.CONNECTING) device?.address else null,
-                        statusError = null
+                        statusError = null,
+                        hasSessionTarget = if (status == HostConnectionStatus.CONNECTED || status == HostConnectionStatus.CONNECTING) true else !userRequestedDisconnect && lastTargetAddress != null
                     )
                 }
                 val logMsg = when (status) {
@@ -291,6 +394,17 @@ class BluetoothHidController(context: Context) {
                 }
                 appendLog(logMsg, isLive = status == HostConnectionStatus.CONNECTED)
                 refreshState()
+
+                if (status == HostConnectionStatus.DISCONNECTED &&
+                    !userRequestedDisconnect &&
+                    autoReconnectEnabled &&
+                    lastTargetAddress != null &&
+                    bluetoothAdapter?.isEnabled == true &&
+                    hasBluetoothPermissions()
+                ) {
+                    appendLog("检测到蓝牙意外断开，正在尝试自动重连...", isLive = false)
+                    scheduleAutoReconnect(initialDelayMs = 1500L)
+                }
             }
         }
 
@@ -307,10 +421,13 @@ class BluetoothHidController(context: Context) {
     fun connectHost(address: String) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
         val adapter = bluetoothAdapter ?: return
+        userRequestedDisconnect = false
+        lastTargetAddress = address
+        reconnectJob?.cancel()
         val hid = hidDeviceProxy
         if (hid == null || !_state.value.appRegistered) {
+            _state.update { it.copy(hasSessionTarget = true, statusError = "正在初始化 HID 服务，已就绪后将自动连接") }
             registerHidApp()
-            _state.update { it.copy(statusError = "正在初始化 HID 服务，请稍候再点连接") }
             return
         }
         if (!hasBluetoothPermissions()) return
@@ -321,7 +438,8 @@ class BluetoothHidController(context: Context) {
                     connectionStatus = HostConnectionStatus.CONNECTING,
                     connectedHostName = target.name ?: address,
                     connectedHostAddress = address,
-                    statusError = null
+                    statusError = null,
+                    hasSessionTarget = true
                 )
             }
             val initiated = hid.connect(target)
@@ -345,6 +463,10 @@ class BluetoothHidController(context: Context) {
 
     @SuppressLint("MissingPermission")
     fun disconnectHost() {
+        userRequestedDisconnect = true
+        lastTargetAddress = null
+        reconnectJob?.cancel()
+        _state.update { it.copy(hasSessionTarget = false) }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
         val hid = hidDeviceProxy ?: return
         val host = connectedDevice ?: return
@@ -353,6 +475,51 @@ class BluetoothHidController(context: Context) {
             hid.disconnect(host)
         } catch (e: Exception) {
             Log.w(TAG, "Error disconnecting host", e)
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun scheduleAutoReconnect(initialDelayMs: Long = 1500L) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
+        val targetAddr = lastTargetAddress ?: return
+        if (userRequestedDisconnect || !autoReconnectEnabled) return
+        if (reconnectJob?.isActive == true) return
+
+        reconnectJob = controllerScope.launch {
+            val backoffDelays = longArrayOf(initialDelayMs, 3000L, 5000L, 8000L, 12000L)
+            for (waitMs in backoffDelays) {
+                delay(waitMs)
+                if (userRequestedDisconnect || !autoReconnectEnabled) return@launch
+                if (_state.value.connectionStatus == HostConnectionStatus.CONNECTED ||
+                    _state.value.connectionStatus == HostConnectionStatus.CONNECTING
+                ) {
+                    return@launch
+                }
+                val adapter = bluetoothAdapter ?: return@launch
+                if (!adapter.isEnabled || !hasBluetoothPermissions()) return@launch
+                val hid = hidDeviceProxy
+                if (hid == null || !_state.value.appRegistered) {
+                    registerHidApp()
+                    continue
+                }
+                try {
+                    val target = adapter.getRemoteDevice(targetAddr)
+                    _state.update {
+                        it.copy(
+                            connectionStatus = HostConnectionStatus.CONNECTING,
+                            connectedHostName = target.name ?: targetAddr,
+                            connectedHostAddress = targetAddr,
+                            statusError = null
+                        )
+                    }
+                    val initiated = hid.connect(target)
+                    if (!initiated) {
+                        _state.update { it.copy(connectionStatus = HostConnectionStatus.DISCONNECTED) }
+                    }
+                } catch (_: Exception) {
+                    _state.update { it.copy(connectionStatus = HostConnectionStatus.DISCONNECTED) }
+                }
+            }
         }
     }
 
@@ -449,6 +616,13 @@ class BluetoothHidController(context: Context) {
         appendLog("已发送全键释放 (Panic Release)", isLive = _state.value.connectionStatus == HostConnectionStatus.CONNECTED)
     }
 
+    fun sendIdleKeepAliveIfNeeded(idleThresholdMs: Long = 20_000L): Boolean {
+        if (_state.value.connectionStatus != HostConnectionStatus.CONNECTED) return false
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastReportSentAtMs < idleThresholdMs) return false
+        return dispatchHidReport(HidReportDescriptor.REPORT_ID_MOUSE, byteArrayOf(0, 0, 0, 0))
+    }
+
     @SuppressLint("MissingPermission")
     private fun dispatchHidReport(reportId: Int, payload: ByteArray): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
@@ -457,7 +631,11 @@ class BluetoothHidController(context: Context) {
         if (_state.value.connectionStatus != HostConnectionStatus.CONNECTED) return false
         if (!hasBluetoothPermissions()) return false
         return try {
-            hid.sendReport(host, reportId, payload)
+            val sent = hid.sendReport(host, reportId, payload)
+            if (sent) {
+                lastReportSentAtMs = SystemClock.elapsedRealtime()
+            }
+            sent
         } catch (e: Exception) {
             Log.w(TAG, "sendReport failed", e)
             false
@@ -493,6 +671,8 @@ class BluetoothHidController(context: Context) {
 
     @SuppressLint("MissingPermission")
     fun release() {
+        reconnectJob?.cancel()
+        controllerScope.cancel()
         if (isReceiverRegistered) {
             try {
                 appContext.unregisterReceiver(btReceiver)
