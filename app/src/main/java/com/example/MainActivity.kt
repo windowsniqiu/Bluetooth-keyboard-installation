@@ -224,6 +224,7 @@ fun BlueDeckApp(viewModel: MainViewModel) {
     val aiApiProfiles by viewModel.aiApiProfiles.collectAsStateWithLifecycle()
     val aiChatMessages by viewModel.aiChatMessages.collectAsStateWithLifecycle()
     val aiChatState by viewModel.aiChatState.collectAsStateWithLifecycle()
+    val aiModelProbes by viewModel.aiModelProbes.collectAsStateWithLifecycle()
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, viewModel) {
@@ -475,13 +476,21 @@ fun BlueDeckApp(viewModel: MainViewModel) {
                                 thinkingLevel = touchpadSettings.aiThinkingLevel,
                                 messages = aiChatMessages,
                                 chatState = aiChatState,
+                                modelProbes = aiModelProbes,
                                 hapticEnabled = touchpadSettings.hapticFeedback,
+                                mcpEnabled = touchpadSettings.aiMcpEnabled,
                                 hasCustomBackground = hasBackground,
                                 onSelectProfile = viewModel::selectAiApiProfile,
                                 onSetThinkingLevel = viewModel::setAiThinkingLevel,
+                                onSetMcpEnabled = viewModel::setAiMcpEnabled,
+                                onSwitchModel = viewModel::switchAiModel,
+                                onImportModels = viewModel::importAiModels,
+                                onProbeModel = viewModel::probeAiModel,
+                                onProbeAllModels = viewModel::probeAllAiModels,
                                 onSaveProfile = viewModel::saveAiApiProfile,
                                 onDeleteProfile = viewModel::deleteAiApiProfile,
                                 onTestProfile = viewModel::testAiApiProfile,
+                                onFetchModels = viewModel::fetchAiModels,
                                 onSendMessage = viewModel::sendAiMessage,
                                 onStopGeneration = viewModel::stopAiGeneration,
                                 onClearChat = viewModel::clearAiChat,
@@ -518,6 +527,8 @@ fun BlueDeckApp(viewModel: MainViewModel) {
                                     viewModel.refreshBluetooth()
                                     showBluetoothSheet = true
                                 },
+                                onExportFullBackup = viewModel::exportFullBackup,
+                                onImportFullBackup = viewModel::importFullBackup,
                                 hasCustomBackground = hasBackground
                             )
                         }

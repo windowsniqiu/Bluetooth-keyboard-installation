@@ -6,9 +6,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.ai.AiChatClient
+import com.example.ai.ModelProbeResult
+import com.example.data.AiApiFormat
 import com.example.data.AiApiProfileEntity
 import com.example.data.AiChatMessageEntity
 import com.example.data.AiThinkingLevel
+import com.example.data.AppBackupCodec
 import com.example.data.AppDatabase
 import com.example.data.AppThemeColor
 import com.example.data.AppThemeMode
@@ -36,6 +39,9 @@ import com.example.mcp.McpServerStatus
 import com.example.ui.overlay.CustomPadOverlayService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -48,6 +54,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
@@ -155,6 +163,9 @@ class MainViewModel(
 
     private val _aiChatState = MutableStateFlow(AiChatUiState())
     val aiChatState: StateFlow<AiChatUiState> = _aiChatState.asStateFlow()
+
+    private val _aiModelProbes = MutableStateFlow<Map<String, ModelProbeResult>>(emptyMap())
+    val aiModelProbes: StateFlow<Map<String, ModelProbeResult>> = _aiModelProbes.asStateFlow()
 
     private val _isAppReady = MutableStateFlow(false)
     val isAppReady: StateFlow<Boolean> = _isAppReady.asStateFlow()
@@ -656,6 +667,10 @@ class MainViewModel(
         viewModelScope.launch { repository.preferencesRepository.setAiAssistantEnabled(enabled) }
     }
 
+    fun setAiMcpEnabled(enabled: Boolean) {
+        viewModelScope.launch { repository.preferencesRepository.setAiMcpEnabled(enabled) }
+    }
+
     fun selectAiApiProfile(id: Long) {
         viewModelScope.launch { repository.preferencesRepository.setActiveAiApiId(id) }
     }
@@ -666,9 +681,97 @@ class MainViewModel(
 
     fun saveAiApiProfile(profile: AiApiProfileEntity) {
         viewModelScope.launch {
-            val savedId = repository.saveAiApiProfile(profile)
+            val normalizedModelsJson = AiChatClient.encodeImportedModels(
+                models = AiChatClient.decodeImportedModels(profile),
+                activeModel = profile.modelName
+            )
+            val savedId = repository.saveAiApiProfile(
+                profile.copy(importedModelsJson = normalizedModelsJson)
+            )
             if (profile.id == 0L || touchpadSettings.value.activeAiApiId == 0L) {
                 repository.preferencesRepository.setActiveAiApiId(savedId)
+            }
+        }
+    }
+
+    fun switchAiModel(profileId: Long, modelName: String) {
+        val cleanModel = modelName.trim()
+        if (cleanModel.isEmpty()) return
+        val profile = aiApiProfiles.value.firstOrNull { it.id == profileId } ?: return
+        viewModelScope.launch {
+            val updatedJson = AiChatClient.encodeImportedModels(
+                models = AiChatClient.decodeImportedModels(profile),
+                activeModel = cleanModel
+            )
+            repository.saveAiApiProfile(
+                profile.copy(
+                    modelName = cleanModel,
+                    importedModelsJson = updatedJson
+                )
+            )
+            if (touchpadSettings.value.activeAiApiId != profileId) {
+                repository.preferencesRepository.setActiveAiApiId(profileId)
+            }
+        }
+    }
+
+    fun importAiModels(profileId: Long, models: List<String>, activeModel: String? = null) {
+        val cleanList = models.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (cleanList.isEmpty()) return
+        val profile = aiApiProfiles.value.firstOrNull { it.id == profileId } ?: return
+        viewModelScope.launch {
+            val existing = AiChatClient.decodeImportedModels(profile)
+            val merged = (existing + cleanList).distinct()
+            val targetModel = activeModel?.trim()?.takeIf { it.isNotEmpty() }
+                ?: profile.modelName.trim().ifEmpty { merged.first() }
+            val updatedJson = AiChatClient.encodeImportedModels(merged, targetModel)
+            repository.saveAiApiProfile(
+                profile.copy(
+                    modelName = targetModel,
+                    importedModelsJson = updatedJson
+                )
+            )
+        }
+    }
+
+    fun probeAiModel(profile: AiApiProfileEntity, modelName: String = profile.modelName) {
+        val targetModel = modelName.trim()
+        if (targetModel.isEmpty()) return
+        val key = "${profile.id}::$targetModel"
+        _aiModelProbes.update { current ->
+            current + (key to ModelProbeResult(modelName = targetModel, isTesting = true))
+        }
+        viewModelScope.launch {
+            val res = aiChatClient.probeModel(profile, targetModel)
+            _aiModelProbes.update { current ->
+                current + (key to res)
+            }
+        }
+    }
+
+    fun probeAllAiModels(profile: AiApiProfileEntity) {
+        val models = AiChatClient.decodeImportedModels(profile)
+        if (models.isEmpty()) return
+        _aiModelProbes.update { current ->
+            val next = current.toMutableMap()
+            models.forEach { m ->
+                next["${profile.id}::$m"] = ModelProbeResult(modelName = m, isTesting = true)
+            }
+            next
+        }
+        viewModelScope.launch {
+            val semaphore = Semaphore(3)
+            coroutineScope {
+                models.map { m ->
+                    async {
+                        semaphore.withPermit {
+                            val res = aiChatClient.probeModel(profile, m)
+                            _aiModelProbes.update { current ->
+                                current + ("${profile.id}::$m" to res)
+                            }
+                        }
+                    }
+                }.awaitAll()
             }
         }
     }
@@ -685,11 +788,31 @@ class MainViewModel(
 
     fun testAiApiProfile(profile: AiApiProfileEntity, onResult: (Boolean, String) -> Unit) {
         viewModelScope.launch {
-            val res = aiChatClient.testConnection(profile)
-            res.fold(
-                onSuccess = { msg -> onResult(true, msg) },
-                onFailure = { err -> onResult(false, err.message ?: "连接失败") }
-            )
+            val probe = aiChatClient.probeModel(profile, profile.modelName)
+            if (profile.id != 0L && profile.modelName.isNotBlank()) {
+                _aiModelProbes.update { current ->
+                    current + ("${profile.id}::${profile.modelName.trim()}" to probe)
+                }
+            }
+            if (probe.available == true) {
+                val latencyText = probe.latencyMs?.let { "${it}ms" } ?: ""
+                val msg = if (probe.message.isNotBlank()) "可用 ($latencyText)：${probe.message}" else "可用 ($latencyText)"
+                onResult(true, msg)
+            } else {
+                onResult(false, probe.message.ifBlank { "连接失败" })
+            }
+        }
+    }
+
+    fun fetchAiModels(
+        baseUrl: String,
+        format: AiApiFormat,
+        apiKey: String,
+        onResult: (Result<List<String>>) -> Unit
+    ) {
+        viewModelScope.launch {
+            val res = aiChatClient.fetchModels(baseUrl = baseUrl, format = format, apiKey = apiKey)
+            onResult(res)
         }
     }
 
@@ -704,6 +827,7 @@ class MainViewModel(
             return
         }
         val thinkingLevel = touchpadSettings.value.aiThinkingLevel
+        val useMcpTools = touchpadSettings.value.aiMcpEnabled
         val previousHistory = aiChatMessages.value
 
         aiChatJob?.cancel()
@@ -721,7 +845,13 @@ class MainViewModel(
                     profile = activeProfile,
                     history = previousHistory,
                     userPrompt = cleanPrompt,
-                    thinkingLevel = thinkingLevel
+                    thinkingLevel = thinkingLevel,
+                    mcpTools = if (useMcpTools) mcpServer.toolsCatalog() else null,
+                    onToolCall = if (useMcpTools) {
+                        { toolName, args -> mcpServer.callToolForAi(toolName, args) }
+                    } else {
+                        null
+                    }
                 )
                 result.fold(
                     onSuccess = { completion ->
@@ -776,6 +906,41 @@ class MainViewModel(
         textJob?.cancel()
         textJob = viewModelScope.launch {
             hidController.sendTextSequential(text, charDelayMs = 24L)
+        }
+    }
+
+    fun exportFullBackup(onResult: (Result<String>) -> Unit) {
+        viewModelScope.launch {
+            try {
+                val json = repository.exportFullBackupJson()
+                onResult(Result.success(json))
+            } catch (e: Exception) {
+                onResult(Result.failure(e))
+            }
+        }
+    }
+
+    fun importFullBackup(rawJson: String, onResult: (Boolean, String) -> Unit) {
+        viewModelScope.launch {
+            val parsed = AppBackupCodec.decode(rawJson)
+            parsed.fold(
+                onSuccess = { data ->
+                    try {
+                        stopScript()
+                        stopAiGeneration()
+                        val summary = repository.restoreFromBackup(data)
+                        onResult(
+                            true,
+                            "恢复完成：快捷键 ${summary.shortcutCount} 个、脚本 ${summary.scriptCount} 个、自定义键位 ${summary.customPadCount} 个、AI 接口 ${summary.aiApiCount} 个"
+                        )
+                    } catch (e: Exception) {
+                        onResult(false, "恢复失败：${e.message ?: "写入配置出错"}")
+                    }
+                },
+                onFailure = { err ->
+                    onResult(false, err.message ?: "备份格式无效")
+                }
+            )
         }
     }
 

@@ -164,6 +164,13 @@ class LocalMcpServer(
         }
     }
 
+    fun toolsCatalog(): JSONArray = buildToolsCatalog()
+
+    suspend fun callToolForAi(name: String, args: JSONObject): JSONObject {
+        appendLog("内置AI调用: $name")
+        return executeTool(name, args)
+    }
+
     private fun appendLog(entry: String) {
         val stamped = "[${timeFormatter.format(Date())}] $entry"
         _status.update { current ->
@@ -265,6 +272,16 @@ class LocalMcpServer(
                     writeHttpResponse(output, 202, "Accepted", "application/json", rpcResponse ?: "{}")
                 }
 
+                method == "GET" && path == "/mcp" -> {
+                    val info = JSONObject().apply {
+                        put("name", "bluedeck-hid-mcp")
+                        put("status", "ok")
+                        put("protocol", "MCP Streamable HTTP")
+                        put("tools", buildToolsCatalog())
+                    }
+                    writeHttpResponse(output, 200, "OK", "application/json", info.toString(2))
+                }
+
                 method == "POST" && path == "/mcp" -> {
                     val sessionId = headers["mcp-session-id"] ?: UUID.randomUUID().toString()
                     val rpcResponse = processJsonRpc(bodyText)
@@ -313,11 +330,30 @@ class LocalMcpServer(
         val trimmed = rawBody.trim()
         if (trimmed.isEmpty()) return null
 
+        if (trimmed.startsWith("[")) {
+            val batch = try {
+                JSONArray(trimmed)
+            } catch (_: Exception) {
+                return jsonRpcError(JSONObject.NULL, -32700, "Parse error").toString()
+            }
+            val responses = JSONArray()
+            for (i in 0 until batch.length()) {
+                val item = batch.optJSONObject(i) ?: continue
+                processSingleJsonRpc(item)?.let { responses.put(it) }
+            }
+            return if (responses.length() == 0) null else responses.toString()
+        }
+
         val req = try {
             JSONObject(trimmed)
         } catch (_: Exception) {
             return jsonRpcError(JSONObject.NULL, -32700, "Parse error").toString()
         }
+
+        return processSingleJsonRpc(req)?.toString()
+    }
+
+    private suspend fun processSingleJsonRpc(req: JSONObject): JSONObject? {
 
         val id = if (req.has("id")) req.get("id") else null
         val method = req.optString("method")
@@ -354,16 +390,16 @@ class LocalMcpServer(
                     executeTool(toolName, args)
                 }
 
-                else -> return jsonRpcError(id, -32601, "Method not found: $method").toString()
+                else -> return jsonRpcError(id, -32601, "Method not found: $method")
             }
 
             JSONObject().apply {
                 put("jsonrpc", "2.0")
                 put("id", id)
                 put("result", result)
-            }.toString()
+            }
         } catch (e: Exception) {
-            jsonRpcError(id, -32603, e.message ?: "Internal error").toString()
+            jsonRpcError(id, -32603, e.message ?: "Internal error")
         }
     }
 
@@ -386,7 +422,8 @@ class LocalMcpServer(
                     val desc = args.optString("description", "")
                     val repeat = args.optInt("repeatCount", 1).coerceIn(0, 999)
                     val defaultDelay = args.optInt("defaultStepDelayMs", 120).coerceIn(10, 10000)
-                    val parsedSteps = parseStepsArray(args.optJSONArray("steps"), defaultDelay)
+                    val stepsArr = resolveJsonArrayArg(args, "steps")
+                    val parsedSteps = parseStepsArray(stepsArr, defaultDelay)
                     if (parsedSteps.isEmpty()) {
                         return toolError("steps 不能为空，请至少提供一个步骤")
                     }
@@ -406,7 +443,7 @@ class LocalMcpServer(
                     val desc = if (args.has("description")) args.optString("description") else existing.optString("description")
                     val repeat = if (args.has("repeatCount")) args.optInt("repeatCount").coerceIn(0, 999) else existing.optInt("repeatCount", 1)
                     val defaultDelay = if (args.has("defaultStepDelayMs")) args.optInt("defaultStepDelayMs").coerceIn(10, 10000) else existing.optInt("defaultStepDelayMs", 120)
-                    val stepsArr = if (args.has("steps")) args.optJSONArray("steps") else existing.optJSONArray("steps")
+                    val stepsArr = if (args.has("steps")) resolveJsonArrayArg(args, "steps") else existing.optJSONArray("steps")
                     val parsedSteps = parseStepsArray(stepsArr, defaultDelay)
                     val savedId = bridge.saveScript(scriptId, scriptName, desc, repeat, defaultDelay, parsedSteps)
                     JSONObject().apply {
@@ -491,8 +528,7 @@ class LocalMcpServer(
                     val padName = args.optString("name").trim().ifEmpty { "AI 自定义手柄" }
                     val orientation = PadOrientation.fromRaw(args.optString("orientationMode")).raw
                     val rawControls = when {
-                        args.has("controls") && args.optJSONArray("controls") != null ->
-                            args.optJSONArray("controls")!!.toString()
+                        args.has("controls") -> resolveJsonArrayArg(args, "controls")?.toString() ?: "[]"
                         args.has("controlsJson") -> args.optString("controlsJson", "[]")
                         else -> "[]"
                     }
@@ -514,6 +550,20 @@ class LocalMcpServer(
         } catch (e: Exception) {
             toolError(e.message ?: "工具执行失败")
         }
+    }
+
+    private fun resolveJsonArrayArg(args: JSONObject, key: String): JSONArray? {
+        val direct = args.optJSONArray(key)
+        if (direct != null) return direct
+        val asText = args.optString(key, "").trim()
+        if (asText.startsWith("[")) {
+            return try {
+                JSONArray(asText)
+            } catch (_: Exception) {
+                null
+            }
+        }
+        return null
     }
 
     private fun parseStepsArray(array: JSONArray?, defaultDelay: Int): List<MacroStepEntity> {

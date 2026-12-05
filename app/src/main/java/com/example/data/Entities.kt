@@ -111,6 +111,7 @@ data class AiApiProfileEntity(
     val baseUrl: String,
     val apiKey: String,
     val modelName: String,
+    val importedModelsJson: String = "[]",
     val systemPrompt: String = "",
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis()

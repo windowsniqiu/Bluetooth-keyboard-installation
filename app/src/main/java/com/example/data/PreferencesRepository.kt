@@ -128,6 +128,7 @@ data class TouchpadSettings(
     val autoReconnect: Boolean = true,
     val hidHeartbeatKeepAlive: Boolean = true,
     val aiAssistantEnabled: Boolean = false,
+    val aiMcpEnabled: Boolean = true,
     val activeAiApiId: Long = 0L,
     val aiThinkingLevel: AiThinkingLevel = AiThinkingLevel.MEDIUM
 ) {
@@ -177,6 +178,7 @@ class PreferencesRepository(context: Context) {
         val AUTO_RECONNECT = booleanPreferencesKey("auto_reconnect")
         val HID_HEARTBEAT_KEEP_ALIVE = booleanPreferencesKey("hid_heartbeat_keep_alive")
         val AI_ASSISTANT_ENABLED = booleanPreferencesKey("ai_assistant_enabled")
+        val AI_MCP_ENABLED = booleanPreferencesKey("ai_mcp_enabled")
         val ACTIVE_AI_API_ID = androidx.datastore.preferences.core.longPreferencesKey("active_ai_api_id")
         val AI_THINKING_LEVEL = stringPreferencesKey("ai_thinking_level")
     }
@@ -208,6 +210,7 @@ class PreferencesRepository(context: Context) {
             autoReconnect = prefs[Keys.AUTO_RECONNECT] ?: true,
             hidHeartbeatKeepAlive = prefs[Keys.HID_HEARTBEAT_KEEP_ALIVE] ?: true,
             aiAssistantEnabled = prefs[Keys.AI_ASSISTANT_ENABLED] ?: false,
+            aiMcpEnabled = prefs[Keys.AI_MCP_ENABLED] ?: true,
             activeAiApiId = prefs[Keys.ACTIVE_AI_API_ID] ?: 0L,
             aiThinkingLevel = AiThinkingLevel.fromName(prefs[Keys.AI_THINKING_LEVEL])
         )
@@ -307,12 +310,60 @@ class PreferencesRepository(context: Context) {
         dataStore.edit { it[Keys.AI_ASSISTANT_ENABLED] = enabled }
     }
 
+    suspend fun setAiMcpEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.AI_MCP_ENABLED] = enabled }
+    }
+
     suspend fun setActiveAiApiId(id: Long) {
         dataStore.edit { it[Keys.ACTIVE_AI_API_ID] = id }
     }
 
     suspend fun setAiThinkingLevel(level: AiThinkingLevel) {
         dataStore.edit { it[Keys.AI_THINKING_LEVEL] = level.name }
+    }
+
+    suspend fun restoreFromBackup(restored: TouchpadSettings, resolvedActiveAiId: Long) {
+        fun validMedia(path: String, type: BackgroundMediaType): Pair<String, BackgroundMediaType> {
+            return if (path.isNotBlank() && type != BackgroundMediaType.NONE && File(path).exists()) {
+                path to type
+            } else {
+                "" to BackgroundMediaType.NONE
+            }
+        }
+        val (uPath, uType) = validMedia(restored.unifiedBackgroundPath, restored.unifiedBackgroundType)
+        val (pPath, pType) = validMedia(restored.portraitBackgroundPath, restored.portraitBackgroundType)
+        val (lPath, lType) = validMedia(restored.landscapeBackgroundPath, restored.landscapeBackgroundType)
+
+        dataStore.edit { prefs ->
+            prefs[Keys.POINTER_SENSITIVITY] = restored.pointerSensitivity.coerceIn(0.4f, 3.0f)
+            prefs[Keys.SCROLL_SENSITIVITY] = restored.scrollSensitivity.coerceIn(0.4f, 3.0f)
+            prefs[Keys.NATURAL_SCROLL] = restored.naturalScroll
+            prefs[Keys.TAP_TO_CLICK] = restored.tapToClick
+            prefs[Keys.HAPTIC_FEEDBACK] = restored.hapticFeedback
+            prefs[Keys.SEEDED_INITIAL] = true
+            prefs[Keys.THEME_MODE] = restored.themeMode.name
+            prefs[Keys.THEME_COLOR] = restored.themeColor.name
+            prefs[Keys.CUSTOM_THEME_COLOR_ARGB] = restored.customThemeColorArgb
+            prefs[Keys.BG_ORIENTATION_MODE] = restored.backgroundOrientationMode.name
+            prefs[Keys.BG_UNIFIED_PATH] = uPath
+            prefs[Keys.BG_UNIFIED_TYPE] = uType.name
+            prefs[Keys.BG_PORTRAIT_PATH] = pPath
+            prefs[Keys.BG_PORTRAIT_TYPE] = pType.name
+            prefs[Keys.BG_LANDSCAPE_PATH] = lPath
+            prefs[Keys.BG_LANDSCAPE_TYPE] = lType.name
+            prefs[Keys.BG_OPACITY] = restored.backgroundOpacity.coerceIn(0.05f, 1.0f)
+            prefs[Keys.BG_BLUR] = restored.backgroundBlur.coerceIn(0f, 25f)
+            prefs[Keys.MCP_SERVER_ENABLED] = restored.mcpServerEnabled
+            prefs[Keys.MCP_SERVER_PORT] = restored.mcpServerPort.coerceIn(1024, 65535)
+            prefs[Keys.CUSTOM_PAD_LAUNCH_MODE] = restored.customPadLaunchMode.name
+            prefs[Keys.BACKGROUND_KEEP_ALIVE] = restored.backgroundKeepAlive
+            prefs[Keys.AUTO_RECONNECT] = restored.autoReconnect
+            prefs[Keys.HID_HEARTBEAT_KEEP_ALIVE] = restored.hidHeartbeatKeepAlive
+            prefs[Keys.AI_ASSISTANT_ENABLED] = restored.aiAssistantEnabled
+            prefs[Keys.AI_MCP_ENABLED] = restored.aiMcpEnabled
+            prefs[Keys.ACTIVE_AI_API_ID] = resolvedActiveAiId
+            prefs[Keys.AI_THINKING_LEVEL] = restored.aiThinkingLevel.name
+        }
     }
 
     suspend fun saveBackgroundFromUri(slot: BackgroundSlot, uri: Uri): Boolean = withContext(Dispatchers.IO) {

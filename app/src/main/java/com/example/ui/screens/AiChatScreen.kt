@@ -7,6 +7,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -38,20 +40,26 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Psychology
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -90,6 +98,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.ai.AiChatClient
+import com.example.ai.ModelProbeResult
 import com.example.data.AiApiFormat
 import com.example.data.AiApiProfileEntity
 import com.example.data.AiChatMessageEntity
@@ -104,13 +113,21 @@ fun AiChatScreen(
     thinkingLevel: AiThinkingLevel,
     messages: List<AiChatMessageEntity>,
     chatState: AiChatUiState,
+    modelProbes: Map<String, ModelProbeResult> = emptyMap(),
     hapticEnabled: Boolean,
+    mcpEnabled: Boolean = true,
     hasCustomBackground: Boolean = false,
     onSelectProfile: (Long) -> Unit,
     onSetThinkingLevel: (AiThinkingLevel) -> Unit,
+    onSetMcpEnabled: (Boolean) -> Unit = {},
+    onSwitchModel: (Long, String) -> Unit = { _, _ -> },
+    onImportModels: (Long, List<String>, String?) -> Unit = { _, _, _ -> },
+    onProbeModel: (AiApiProfileEntity, String) -> Unit = { _, _ -> },
+    onProbeAllModels: (AiApiProfileEntity) -> Unit = {},
     onSaveProfile: (AiApiProfileEntity) -> Unit,
     onDeleteProfile: (Long) -> Unit,
     onTestProfile: (AiApiProfileEntity, (Boolean, String) -> Unit) -> Unit,
+    onFetchModels: (String, AiApiFormat, String, (Result<List<String>>) -> Unit) -> Unit,
     onSendMessage: (String) -> Unit,
     onStopGeneration: () -> Unit,
     onClearChat: () -> Unit,
@@ -121,11 +138,15 @@ fun AiChatScreen(
     val activeProfile = remember(profiles, activeProfileId) {
         profiles.firstOrNull { it.id == activeProfileId } ?: profiles.firstOrNull()
     }
+    val activeImportedModels = remember(activeProfile) {
+        if (activeProfile != null) AiChatClient.decodeImportedModels(activeProfile) else emptyList()
+    }
     var promptDraft by rememberSaveable { mutableStateOf("") }
     var showApiManagerDialog by remember { mutableStateOf(false) }
     var editingProfile by remember { mutableStateOf<AiApiProfileEntity?>(null) }
     var showProfileDropdown by remember { mutableStateOf(false) }
     var showThinkingDropdown by remember { mutableStateOf(false) }
+    var showChatModelSwitcher by remember { mutableStateOf(false) }
 
     val listState = rememberLazyListState()
     LaunchedEffect(messages.size, chatState.isSending) {
@@ -303,6 +324,60 @@ fun AiChatScreen(
                         }
                     }
 
+                    Surface(
+                        shape = MaterialTheme.shapes.small,
+                        color = if (mcpEnabled) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                        },
+                        modifier = Modifier
+                            .heightIn(min = 44.dp)
+                            .clip(MaterialTheme.shapes.small)
+                            .border(
+                                width = 1.dp,
+                                color = if (mcpEnabled) {
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                                } else {
+                                    MaterialTheme.colorScheme.outlineVariant
+                                },
+                                shape = MaterialTheme.shapes.small
+                            )
+                            .clickable {
+                                haptics.tap()
+                                onSetMcpEnabled(!mcpEnabled)
+                            }
+                            .testTag("ai_mcp_toggle_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Hub,
+                                contentDescription = "切换 MCP 工具调用",
+                                tint = if (mcpEnabled) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Text(
+                                text = if (mcpEnabled) "MCP 开" else "MCP 关",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (mcpEnabled) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+
                     FilledTonalButton(
                         onClick = {
                             haptics.tap()
@@ -474,7 +549,11 @@ fun AiChatScreen(
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "可在下方发送按钮左侧切换思考深度，回复支持一键发送到电脑",
+                        text = if (mcpEnabled) {
+                            "已接入 MCP 工具 · 可让 AI 直接查看状态、编排并运行脚本或发送按键"
+                        } else {
+                            "可在下方发送按钮左侧切换思考深度，回复支持一键发送到电脑"
+                        },
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -515,11 +594,7 @@ fun AiChatScreen(
                                         strokeWidth = 2.dp
                                     )
                                     Text(
-                                        text = if (thinkingLevel == AiThinkingLevel.OFF) {
-                                            "AI 正在回复..."
-                                        } else {
-                                            "AI 正在${thinkingLevel.label}并生成回复..."
-                                        },
+                                        text = "处理中",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.weight(1f)
@@ -542,6 +617,164 @@ fun AiChatScreen(
         ) {
             Column {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                if (activeProfile != null) {
+                    val activeProbe = modelProbes["${activeProfile.id}::${activeProfile.modelName.trim()}"]
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 10.dp, end = 10.dp, top = 7.dp, bottom = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 36.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp))
+                                .clickable {
+                                    haptics.tap()
+                                    showChatModelSwitcher = true
+                                }
+                                .testTag("ai_chat_model_switcher")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    modifier = Modifier.weight(1f),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.AutoAwesome,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = activeProfile.modelName,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    if (activeImportedModels.size > 1) {
+                                        Text(
+                                            text = "(${activeImportedModels.size})",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+                                Icon(
+                                    imageVector = Icons.Filled.ArrowDropDown,
+                                    contentDescription = "在聊天框切换模型",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = when {
+                                activeProbe?.available == true -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                                activeProbe?.available == false -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f)
+                                else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                            },
+                            modifier = Modifier
+                                .heightIn(min = 36.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .border(
+                                    width = 1.dp,
+                                    color = when {
+                                        activeProbe?.available == true -> MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                                        activeProbe?.available == false -> MaterialTheme.colorScheme.error.copy(alpha = 0.55f)
+                                        else -> MaterialTheme.colorScheme.outlineVariant
+                                    },
+                                    shape = RoundedCornerShape(8.dp)
+                                )
+                                .clickable(enabled = activeProbe?.isTesting != true) {
+                                    haptics.tap()
+                                    onProbeModel(activeProfile, activeProfile.modelName)
+                                }
+                                .testTag("ai_chat_probe_button")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                when {
+                                    activeProbe?.isTesting == true -> {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(13.dp),
+                                            strokeWidth = 2.dp
+                                        )
+                                        Text(
+                                            text = "测速中",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    activeProbe?.available == true -> {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(7.dp)
+                                                .clip(CircleShape)
+                                                .background(MaterialTheme.colorScheme.primary)
+                                        )
+                                        Text(
+                                            text = "可用 ${activeProbe.latencyMs ?: 0}ms",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                    activeProbe?.available == false -> {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(7.dp)
+                                                .clip(CircleShape)
+                                                .background(MaterialTheme.colorScheme.error)
+                                        )
+                                        Text(
+                                            text = "不可用${activeProbe.latencyMs?.let { " ${it}ms" } ?: ""}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onErrorContainer,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                    else -> {
+                                        Icon(
+                                            imageVector = Icons.Filled.Speed,
+                                            contentDescription = "测试可用性与延迟",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Text(
+                                            text = "测速",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -759,9 +992,40 @@ fun AiChatScreen(
             initialProfile = draftProfile,
             onDismiss = { editingProfile = null },
             onTest = onTestProfile,
+            onFetchModels = onFetchModels,
             onSave = { saved ->
                 onSaveProfile(saved)
                 editingProfile = null
+            }
+        )
+    }
+
+    if (showChatModelSwitcher && activeProfile != null) {
+        AiChatModelSwitcherDialog(
+            activeProfile = activeProfile,
+            allProfiles = profiles,
+            modelProbes = modelProbes,
+            onDismiss = { showChatModelSwitcher = false },
+            onSwitchModel = { profileId, model ->
+                haptics.tap()
+                onSwitchModel(profileId, model)
+                showChatModelSwitcher = false
+            },
+            onProbeModel = { profile, model ->
+                haptics.tap()
+                onProbeModel(profile, model)
+            },
+            onProbeAll = {
+                haptics.tap()
+                onProbeAllModels(activeProfile)
+            },
+            onFetchModels = onFetchModels,
+            onImportModels = { imported ->
+                onImportModels(activeProfile.id, imported, imported.firstOrNull())
+            },
+            onManageApis = {
+                showChatModelSwitcher = false
+                showApiManagerDialog = true
             }
         )
     }
@@ -775,7 +1039,7 @@ private fun AiChatMessageItem(
 ) {
     val isUser = message.role == "user"
     val clipboard = LocalClipboardManager.current
-    var showThinking by remember(message.id) { mutableStateOf(false) }
+    var showThinking by remember(message.id) { mutableStateOf(true) }
     var copied by remember(message.id) { mutableStateOf(false) }
 
     Row(
@@ -858,7 +1122,7 @@ private fun AiChatMessageItem(
                                         modifier = Modifier.size(14.dp)
                                     )
                                     Text(
-                                        text = "思考过程 (${message.thinkingContent.length} 字)",
+                                        text = "思考与执行过程 (${message.thinkingContent.length} 字)",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.primary
@@ -1068,11 +1332,13 @@ private fun AiApiManagerDialog(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AiApiEditDialog(
     initialProfile: AiApiProfileEntity,
     onDismiss: () -> Unit,
     onTest: (AiApiProfileEntity, (Boolean, String) -> Unit) -> Unit,
+    onFetchModels: (String, AiApiFormat, String, (Result<List<String>>) -> Unit) -> Unit,
     onSave: (AiApiProfileEntity) -> Unit
 ) {
     var name by remember(initialProfile) { mutableStateOf(initialProfile.name) }
@@ -1080,23 +1346,63 @@ private fun AiApiEditDialog(
     var baseUrl by remember(initialProfile) { mutableStateOf(initialProfile.baseUrl) }
     var apiKey by remember(initialProfile) { mutableStateOf(initialProfile.apiKey) }
     var modelName by remember(initialProfile) { mutableStateOf(initialProfile.modelName) }
+    var importedModels by remember(initialProfile) {
+        mutableStateOf(AiChatClient.decodeImportedModels(initialProfile))
+    }
     var systemPrompt by remember(initialProfile) { mutableStateOf(initialProfile.systemPrompt) }
     var showKey by remember { mutableStateOf(false) }
     var isTesting by remember { mutableStateOf(false) }
     var testMessage by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+    var fetchedModels by remember(initialProfile) { mutableStateOf<List<String>>(emptyList()) }
+    var isFetchingModels by remember { mutableStateOf(false) }
+    var fetchStatus by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+    var showModelPickerDialog by remember { mutableStateOf(false) }
 
     val resolvedPreview = remember(baseUrl, format, modelName) {
         AiChatClient.resolveEndpointUrl(baseUrl, format, modelName)
     }
 
-    fun buildDraft(): AiApiProfileEntity = initialProfile.copy(
-        name = name.trim().ifEmpty { modelName.trim().ifEmpty { "自定义 AI" } },
-        format = format.raw,
-        baseUrl = baseUrl.trim(),
-        apiKey = apiKey.trim(),
-        modelName = modelName.trim(),
-        systemPrompt = systemPrompt.trim()
-    )
+    fun buildDraft(): AiApiProfileEntity {
+        val active = modelName.trim()
+        val encoded = AiChatClient.encodeImportedModels(importedModels, active)
+        return initialProfile.copy(
+            name = name.trim().ifEmpty { active.ifEmpty { "自定义 AI" } },
+            format = format.raw,
+            baseUrl = baseUrl.trim(),
+            apiKey = apiKey.trim(),
+            modelName = active,
+            importedModelsJson = encoded,
+            systemPrompt = systemPrompt.trim()
+        )
+    }
+
+    fun triggerFetchModels() {
+        if (isFetchingModels || baseUrl.isBlank()) return
+        isFetchingModels = true
+        fetchStatus = null
+        onFetchModels(baseUrl, format, apiKey) { result ->
+            isFetchingModels = false
+            result.fold(
+                onSuccess = { models ->
+                    fetchedModels = models
+                    fetchStatus = true to "已拉取 ${models.size} 个模型，可勾选多个导入"
+                    if (modelName.isBlank() && models.isNotEmpty()) {
+                        modelName = models.first()
+                    }
+                    if (models.size > 1) {
+                        showModelPickerDialog = true
+                    } else if (models.size == 1) {
+                        val single = models.first()
+                        modelName = single
+                        importedModels = (importedModels + single).distinct()
+                    }
+                },
+                onFailure = { err ->
+                    fetchStatus = false to (err.message ?: "拉取模型失败")
+                }
+            )
+        }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1107,7 +1413,7 @@ private fun AiApiEditDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 430.dp)
+                    .heightIn(max = 460.dp)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -1127,6 +1433,8 @@ private fun AiApiEditDialog(
                             format = AiApiFormat.OPENAI_COMPAT
                             baseUrl = "https://api.deepseek.com"
                             modelName = "deepseek-reasoner"
+                            fetchedModels = emptyList()
+                            fetchStatus = null
                         },
                         label = { Text("DeepSeek", style = MaterialTheme.typography.labelSmall) },
                         modifier = Modifier.weight(1f)
@@ -1138,6 +1446,8 @@ private fun AiApiEditDialog(
                             format = AiApiFormat.OPENAI_COMPAT
                             baseUrl = "https://api.openai.com/v1"
                             modelName = "gpt-4o"
+                            fetchedModels = emptyList()
+                            fetchStatus = null
                         },
                         label = { Text("OpenAI", style = MaterialTheme.typography.labelSmall) },
                         modifier = Modifier.weight(1f)
@@ -1149,6 +1459,8 @@ private fun AiApiEditDialog(
                             format = AiApiFormat.GEMINI
                             baseUrl = "https://generativelanguage.googleapis.com"
                             modelName = "gemini-2.5-flash"
+                            fetchedModels = emptyList()
+                            fetchStatus = null
                         },
                         label = { Text("Gemini", style = MaterialTheme.typography.labelSmall) },
                         modifier = Modifier.weight(1f)
@@ -1167,7 +1479,11 @@ private fun AiApiEditDialog(
                     AiApiFormat.entries.forEach { item ->
                         FilterChip(
                             selected = format == item,
-                            onClick = { format = item },
+                            onClick = {
+                                format = item
+                                fetchedModels = emptyList()
+                                fetchStatus = null
+                            },
                             label = {
                                 Text(
                                     text = item.label,
@@ -1193,7 +1509,11 @@ private fun AiApiEditDialog(
 
                 OutlinedTextField(
                     value = baseUrl,
-                    onValueChange = { baseUrl = it },
+                    onValueChange = {
+                        baseUrl = it
+                        fetchedModels = emptyList()
+                        fetchStatus = null
+                    },
                     label = { Text("API 地址 (Base URL)") },
                     placeholder = { Text("https://api.openai.com/v1") },
                     singleLine = true,
@@ -1231,16 +1551,157 @@ private fun AiApiEditDialog(
                         .testTag("ai_api_key_input")
                 )
 
-                OutlinedTextField(
-                    value = modelName,
-                    onValueChange = { modelName = it },
-                    label = { Text("模型名称 (Model ID)") },
-                    placeholder = { Text("例如 gpt-4o / deepseek-reasoner / gemini-2.5-flash") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("ai_api_model_input")
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = modelName,
+                        onValueChange = { modelName = it },
+                        label = { Text("默认模型 (Model ID)") },
+                        placeholder = { Text("点右侧拉取可导入多个") },
+                        singleLine = true,
+                        trailingIcon = if (fetchedModels.isNotEmpty()) {
+                            {
+                                IconButton(
+                                    onClick = { showModelPickerDialog = true },
+                                    modifier = Modifier.testTag("ai_open_model_picker_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.ArrowDropDown,
+                                        contentDescription = "多选导入模型"
+                                    )
+                                }
+                            }
+                        } else null,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("ai_api_model_input")
+                    )
+
+                    FilledTonalButton(
+                        onClick = { triggerFetchModels() },
+                        enabled = baseUrl.isNotBlank() && !isFetchingModels,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .height(52.dp)
+                            .testTag("ai_fetch_models_button")
+                    ) {
+                        if (isFetchingModels) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Filled.Refresh,
+                                contentDescription = "拉取并导入模型",
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text("拉取", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+
+                fetchStatus?.let { (ok, msg) ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(
+                                if (ok && fetchedModels.isNotEmpty()) {
+                                    Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable { showModelPickerDialog = true }
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = if (ok && fetchedModels.isNotEmpty()) "$msg · 点击勾选导入" else msg,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                if (importedModels.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "已导入模型 (${importedModels.size}) · 点击设为默认",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            importedModels.forEach { item ->
+                                val isActive = item == modelName.trim()
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (isActive) {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                                    },
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .border(
+                                            width = if (isActive) 1.5.dp else 1.dp,
+                                            color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                            shape = RoundedCornerShape(8.dp)
+                                        )
+                                        .clickable { modelName = item }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(start = 8.dp, end = 4.dp, top = 5.dp, bottom = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = item,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                            color = if (isActive) {
+                                                MaterialTheme.colorScheme.onPrimaryContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurface
+                                            },
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (importedModels.size > 1) {
+                                            IconButton(
+                                                onClick = {
+                                                    val remaining = importedModels.filter { it != item }
+                                                    importedModels = remaining
+                                                    if (modelName.trim() == item && remaining.isNotEmpty()) {
+                                                        modelName = remaining.first()
+                                                    }
+                                                },
+                                                modifier = Modifier.size(18.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.Close,
+                                                    contentDescription = "移除模型 $item",
+                                                    modifier = Modifier.size(12.dp),
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
 
                 OutlinedTextField(
                     value = systemPrompt,
@@ -1276,14 +1737,15 @@ private fun AiApiEditDialog(
                                 strokeWidth = 2.dp
                             )
                             Spacer(Modifier.width(6.dp))
-                            Text("测试中...")
+                            Text("测速中...")
                         } else {
                             Icon(
-                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                imageVector = Icons.Filled.Speed,
                                 contentDescription = null,
                                 modifier = Modifier.size(16.dp)
                             )
-                            Text("测试连接")
+                            Spacer(Modifier.width(4.dp))
+                            Text("测可用与延迟")
                         }
                     }
                     testMessage?.let { (ok, msg) ->
@@ -1307,10 +1769,511 @@ private fun AiApiEditDialog(
         confirmButton = {
             Button(
                 onClick = { onSave(buildDraft()) },
-                enabled = baseUrl.isNotBlank() && modelName.isNotBlank(),
+                enabled = baseUrl.isNotBlank() && (modelName.isNotBlank() || importedModels.isNotEmpty()),
                 modifier = Modifier.testTag("ai_api_save_button")
             ) {
                 Text("保存")
+            }
+        }
+    )
+
+    if (showModelPickerDialog && fetchedModels.isNotEmpty()) {
+        AiModelMultiPickerDialog(
+            models = fetchedModels,
+            initialSelected = (importedModels + modelName.trim()).filter { it.isNotBlank() }.toSet(),
+            onConfirm = { chosenList ->
+                val untouched = importedModels.filter { it !in fetchedModels }
+                val merged = (untouched + chosenList).distinct()
+                importedModels = merged
+                if (modelName.isBlank() || modelName.trim() !in merged) {
+                    modelName = merged.firstOrNull().orEmpty()
+                }
+                showModelPickerDialog = false
+            },
+            onDismiss = { showModelPickerDialog = false }
+        )
+    }
+}
+
+@Composable
+private fun AiChatModelSwitcherDialog(
+    activeProfile: AiApiProfileEntity,
+    allProfiles: List<AiApiProfileEntity>,
+    modelProbes: Map<String, ModelProbeResult>,
+    onDismiss: () -> Unit,
+    onSwitchModel: (Long, String) -> Unit,
+    onProbeModel: (AiApiProfileEntity, String) -> Unit,
+    onProbeAll: () -> Unit,
+    onFetchModels: (String, AiApiFormat, String, (Result<List<String>>) -> Unit) -> Unit,
+    onImportModels: (List<String>) -> Unit,
+    onManageApis: () -> Unit
+) {
+    val activeModels = remember(activeProfile) { AiChatClient.decodeImportedModels(activeProfile) }
+    var searchQuery by remember { mutableStateOf("") }
+    var isFetching by remember { mutableStateOf(false) }
+    var fetchError by remember { mutableStateOf<String?>(null) }
+    var fetchedForImport by remember { mutableStateOf<List<String>?>(null) }
+
+    val filteredModels = remember(activeModels, searchQuery) {
+        val q = searchQuery.trim()
+        if (q.isEmpty()) activeModels else activeModels.filter { it.contains(q, ignoreCase = true) }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("切换模型与测速", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        text = "${activeProfile.name} · 共 ${activeModels.size} 个已导入模型",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilledTonalButton(
+                        onClick = onProbeAll,
+                        enabled = activeModels.isNotEmpty(),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 40.dp)
+                            .testTag("ai_probe_all_models_button")
+                    ) {
+                        Icon(Icons.Filled.Speed, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("全部测速", style = MaterialTheme.typography.labelMedium)
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            if (isFetching) return@OutlinedButton
+                            isFetching = true
+                            fetchError = null
+                            onFetchModels(
+                                activeProfile.baseUrl,
+                                AiApiFormat.fromRaw(activeProfile.format),
+                                activeProfile.apiKey
+                            ) { result ->
+                                isFetching = false
+                                result.fold(
+                                    onSuccess = { list -> fetchedForImport = list },
+                                    onFailure = { err -> fetchError = err.message ?: "拉取模型失败" }
+                                )
+                            }
+                        },
+                        enabled = !isFetching,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 40.dp)
+                            .testTag("ai_switcher_fetch_import_button")
+                    ) {
+                        if (isFetching) {
+                            CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(4.dp))
+                            Text("拉取中", style = MaterialTheme.typography.labelMedium)
+                        } else {
+                            Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("拉取导入更多", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+
+                fetchError?.let { err ->
+                    Text(
+                        text = err,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+
+                if (activeModels.size > 4) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = { Text("搜索已导入模型...") },
+                        leadingIcon = {
+                            Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                        },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 310.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(filteredModels, key = { "active_$it" }) { model ->
+                        val isSelected = model == activeProfile.modelName
+                        val probe = modelProbes["${activeProfile.id}::$model"]
+                        Surface(
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .border(
+                                    width = if (isSelected) 1.5.dp else 1.dp,
+                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                    shape = RoundedCornerShape(10.dp)
+                                )
+                                .clickable { onSwitchModel(activeProfile.id, model) }
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = model,
+                                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (isSelected) {
+                                                MaterialTheme.colorScheme.onPrimaryContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurface
+                                            },
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        )
+                                        if (isSelected) {
+                                            Text(
+                                                text = "当前",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = when {
+                                            probe?.isTesting == true -> "正在测试可用性与延迟..."
+                                            probe?.available == true -> "可用 · ${probe.latencyMs ?: 0}ms"
+                                            probe?.available == false -> "不可用 (${probe.latencyMs ?: 0}ms) · ${probe.message}"
+                                            else -> "未测速"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = when {
+                                            probe?.available == true -> MaterialTheme.colorScheme.primary
+                                            probe?.available == false -> MaterialTheme.colorScheme.error
+                                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+
+                                IconButton(
+                                    onClick = { onProbeModel(activeProfile, model) },
+                                    enabled = probe?.isTesting != true,
+                                    modifier = Modifier.size(36.dp)
+                                ) {
+                                    if (probe?.isTesting == true) {
+                                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Filled.Speed,
+                                            contentDescription = "测速 $model",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    val otherProfiles = allProfiles.filter { it.id != activeProfile.id }
+                    if (otherProfiles.isNotEmpty() && searchQuery.isBlank()) {
+                        item(key = "other_profiles_header") {
+                            Text(
+                                text = "其他已保存接口的模型",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 6.dp)
+                            )
+                        }
+                        otherProfiles.forEach { other ->
+                            val otherModels = AiChatClient.decodeImportedModels(other)
+                            items(otherModels, key = { "other_${other.id}_$it" }) { model ->
+                                val probe = modelProbes["${other.id}::$model"]
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
+                                        .clickable { onSwitchModel(other.id, model) }
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = model,
+                                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = buildString {
+                                                    append(other.name)
+                                                    when {
+                                                        probe?.isTesting == true -> append(" · 测速中...")
+                                                        probe?.available == true -> append(" · 可用 ${probe.latencyMs ?: 0}ms")
+                                                        probe?.available == false -> append(" · 不可用")
+                                                    }
+                                                },
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = when {
+                                                    probe?.available == true -> MaterialTheme.colorScheme.primary
+                                                    probe?.available == false -> MaterialTheme.colorScheme.error
+                                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                                },
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = { onProbeModel(other, model) },
+                                            enabled = probe?.isTesting != true,
+                                            modifier = Modifier.size(36.dp)
+                                        ) {
+                                            if (probe?.isTesting == true) {
+                                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                            } else {
+                                                Icon(
+                                                    imageVector = Icons.Filled.Speed,
+                                                    contentDescription = "测速 $model",
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onManageApis) {
+                Text("管理 API")
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("关闭")
+            }
+        }
+    )
+
+    val fetched = fetchedForImport
+    if (fetched != null) {
+        AiModelMultiPickerDialog(
+            models = fetched,
+            initialSelected = activeModels.toSet(),
+            onConfirm = { selected ->
+                onImportModels(selected)
+                fetchedForImport = null
+            },
+            onDismiss = { fetchedForImport = null }
+        )
+    }
+}
+
+@Composable
+private fun AiModelMultiPickerDialog(
+    models: List<String>,
+    initialSelected: Set<String>,
+    onConfirm: (List<String>) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var searchQuery by remember { mutableStateOf("") }
+    var selectedModels by remember(models, initialSelected) {
+        mutableStateOf(initialSelected.intersect(models.toSet()))
+    }
+    val filteredModels = remember(models, searchQuery) {
+        val q = searchQuery.trim()
+        if (q.isEmpty()) models else models.filter { it.contains(q, ignoreCase = true) }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("勾选导入模型 (${selectedModels.size}/${models.size})") },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text("搜索模型名称...") },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Filled.Search,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("ai_model_search_input")
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(
+                        onClick = { selectedModels = selectedModels + filteredModels },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                    ) {
+                        Text("全选当前 (${filteredModels.size})", style = MaterialTheme.typography.labelSmall)
+                    }
+                    TextButton(
+                        onClick = { selectedModels = selectedModels - filteredModels.toSet() },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                    ) {
+                        Text("取消当前", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 290.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (filteredModels.isEmpty()) {
+                        item {
+                            Text(
+                                text = "没有匹配的模型",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(12.dp)
+                            )
+                        }
+                    } else {
+                        items(filteredModels, key = { it }) { model ->
+                            val isSelected = model in selectedModels
+                            Surface(
+                                color = if (isSelected) {
+                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                                },
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .border(
+                                        width = if (isSelected) 1.5.dp else 1.dp,
+                                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                        shape = RoundedCornerShape(8.dp)
+                                    )
+                                    .clickable {
+                                        selectedModels = if (isSelected) {
+                                            selectedModels - model
+                                        } else {
+                                            selectedModels + model
+                                        }
+                                    }
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Checkbox(
+                                        checked = isSelected,
+                                        onCheckedChange = { checked ->
+                                            selectedModels = if (checked) {
+                                                selectedModels + model
+                                            } else {
+                                                selectedModels - model
+                                            }
+                                        }
+                                    )
+                                    Text(
+                                        text = model,
+                                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                        color = if (isSelected) {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        },
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("取消")
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(models.filter { it in selectedModels }) },
+                enabled = selectedModels.isNotEmpty(),
+                modifier = Modifier.testTag("ai_confirm_import_models_button")
+            ) {
+                Text("导入已选 (${selectedModels.size})")
             }
         }
     )

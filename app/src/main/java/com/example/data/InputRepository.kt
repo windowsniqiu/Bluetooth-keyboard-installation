@@ -73,6 +73,71 @@ class InputRepository(
 
     suspend fun clearAiChatMessages() = aiChatMessageDao.clearAll()
 
+    suspend fun exportFullBackupJson(): String {
+        val settings = preferencesRepository.settingsFlow.first()
+        val currentShortcuts = shortcutDao.observeAll().first()
+        val currentScripts = macroScriptDao.observeAllWithSteps().first()
+        val currentPads = customPadDao.observeAll().first()
+        val currentProfiles = aiApiProfileDao.observeAll().first()
+        val currentMessages = aiChatMessageDao.observeAll().first()
+        return AppBackupCodec.encode(
+            settings = settings,
+            shortcuts = currentShortcuts,
+            scripts = currentScripts,
+            customPads = currentPads,
+            aiApiProfiles = currentProfiles,
+            aiChatMessages = currentMessages
+        )
+    }
+
+    suspend fun restoreFromBackup(data: AppBackupData): BackupRestoreSummary {
+        shortcutDao.deleteAll()
+        if (data.shortcuts.isNotEmpty()) {
+            shortcutDao.insertAll(data.shortcuts.mapIndexed { index, sc ->
+                sc.copy(id = 0L, sortOrder = if (sc.sortOrder == 0) index else sc.sortOrder)
+            })
+        }
+
+        macroScriptDao.deleteAllSteps()
+        macroScriptDao.deleteAllScripts()
+        data.scripts.forEach { (script, steps) ->
+            macroScriptDao.saveScriptWithSteps(script.copy(id = 0L), steps.map { it.copy(id = 0L, scriptId = 0L) })
+        }
+
+        customPadDao.deleteAll()
+        data.customPads.forEach { pad ->
+            val now = System.currentTimeMillis()
+            customPadDao.upsert(pad.copy(id = 0L, createdAt = now, updatedAt = now))
+        }
+
+        aiApiProfileDao.deleteAll()
+        val restoredProfileIds = mutableListOf<Long>()
+        data.aiApiProfiles.forEach { profile ->
+            val savedId = saveAiApiProfile(profile.copy(id = 0L))
+            restoredProfileIds.add(savedId)
+        }
+        val resolvedActiveId = when {
+            data.activeAiApiIndex in restoredProfileIds.indices -> restoredProfileIds[data.activeAiApiIndex]
+            restoredProfileIds.isNotEmpty() -> restoredProfileIds.first()
+            else -> 0L
+        }
+
+        aiChatMessageDao.clearAll()
+        data.aiChatMessages.forEach { msg ->
+            aiChatMessageDao.insert(msg.copy(id = 0L))
+        }
+
+        preferencesRepository.restoreFromBackup(data.settings, resolvedActiveId)
+
+        return BackupRestoreSummary(
+            shortcutCount = data.shortcuts.size,
+            scriptCount = data.scripts.size,
+            customPadCount = data.customPads.size,
+            aiApiCount = data.aiApiProfiles.size,
+            aiMessageCount = data.aiChatMessages.size
+        )
+    }
+
     private fun defaultShortcuts(): List<ShortcutEntity> = listOf(
         ShortcutEntity(
             name = "复制",

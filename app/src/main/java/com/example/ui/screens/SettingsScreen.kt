@@ -44,6 +44,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Hub
@@ -52,7 +53,9 @@ import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.PictureInPictureAlt
+import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.SportsEsports
+import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.Wallpaper
@@ -100,6 +103,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.data.AppBackupCodec
 import com.example.data.AppThemeColor
 import com.example.data.AppThemeMode
 import com.example.data.BackgroundMediaType
@@ -115,6 +119,9 @@ import com.example.ui.theme.hslToColor
 import com.example.ui.theme.paletteFor
 import com.example.ui.theme.rgbToHsl
 import com.example.ui.util.rememberHapticController
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.roundToInt
 
 @Composable
@@ -144,6 +151,8 @@ fun SettingsScreen(
     onSetMcpServerEnabled: (Boolean) -> Unit,
     onSetMcpServerPort: (Int) -> Unit,
     onOpenBluetoothSheet: () -> Unit,
+    onExportFullBackup: ((Result<String>) -> Unit) -> Unit = {},
+    onImportFullBackup: (String, (Boolean, String) -> Unit) -> Unit = { _, _ -> },
     hasCustomBackground: Boolean = false,
     modifier: Modifier = Modifier
 ) {
@@ -248,6 +257,11 @@ fun SettingsScreen(
                         onSetEnabled = onSetMcpServerEnabled,
                         onSetPort = onSetMcpServerPort
                     )
+                    BackupRestoreSection(
+                        cardColor = cardColor,
+                        onExportBackup = onExportFullBackup,
+                        onImportBackup = onImportFullBackup
+                    )
                     UsageGuideButton(
                         onClick = { showUsageGuideDialog = true }
                     )
@@ -316,6 +330,11 @@ fun SettingsScreen(
                     cardColor = cardColor,
                     onSetEnabled = onSetMcpServerEnabled,
                     onSetPort = onSetMcpServerPort
+                )
+                BackupRestoreSection(
+                    cardColor = cardColor,
+                    onExportBackup = onExportFullBackup,
+                    onImportBackup = onImportFullBackup
                 )
                 UsageGuideButton(
                     onClick = { showUsageGuideDialog = true }
@@ -410,8 +429,8 @@ private fun UsageGuideDialog(onDismiss: () -> Unit) {
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 GuideBlock(
-                    title = "8. 内置 AI 助手",
-                    body = "在“设置 → 内置 AI 助手”中开启后，底部导航栏会显示 AI 图标。进入 AI 页面可自由添加多个自定义 API（支持 OpenAI 兼容、Gemini 原生与 Claude 协议），对话时可在聊天框发送按钮左侧直接切换思考程度（关闭 / 低 / 中 / 高），AI 回复还支持一键复制到剪贴板或直接发送到电脑。"
+                    title = "8. 内置 AI 助手与全局配置备份",
+                    body = "在“设置 → 内置 AI 功能”开启后，底部栏会显示 AI 图标。进入 AI 页面可添加自定义 API 并点击“拉取”一次性勾选导入多个模型，聊天框上方支持直接切换已导入的模型并一键测试可用性与响应延迟（或批量测速）；发送按钮左侧可切换思考深度，并支持调用本地 MCP 工具查看状态、编写/运行脚本、保存快捷键与控制电脑，思考与工具执行过程默认展示。\n在“设置 → 全部配置备份与恢复”中，可一键将所有应用设置、快捷键、脚本、自定义键位与 AI 接口导出为 JSON 文件或剪贴板文本，并支持随时导入覆盖恢复。"
                 )
             }
         },
@@ -1875,6 +1894,329 @@ private fun AiAssistantSection(
                 modifier = Modifier.testTag("ai_assistant_switch")
             )
         }
+    }
+}
+
+@Composable
+private fun BackupRestoreSection(
+    cardColor: Color,
+    onExportBackup: ((Result<String>) -> Unit) -> Unit,
+    onImportBackup: (String, (Boolean, String) -> Unit) -> Unit
+) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    var pendingExportJson by remember { mutableStateOf<String?>(null) }
+    var pendingImportConfirm by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var showPasteDialog by remember { mutableStateOf(false) }
+    var pasteDraft by remember { mutableStateOf("") }
+    var pasteError by remember { mutableStateOf<String?>(null) }
+    var statusMessage by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+
+    val createBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        val json = pendingExportJson
+        pendingExportJson = null
+        if (uri == null || json == null) return@rememberLauncherForActivityResult
+        val ok = try {
+            context.contentResolver.openOutputStream(uri)?.use { out ->
+                out.write(json.toByteArray(Charsets.UTF_8))
+                true
+            } ?: false
+        } catch (_: Exception) {
+            false
+        }
+        statusMessage = if (ok) {
+            true to "全部配置备份已保存到文件"
+        } else {
+            false to "保存备份文件失败"
+        }
+    }
+
+    fun prepareImportPreview(rawJson: String, onInvalid: (String) -> Unit): Boolean {
+        val parsed = AppBackupCodec.decode(rawJson)
+        return parsed.fold(
+            onSuccess = { data ->
+                val summary = "包含：快捷键 ${data.shortcuts.size} 个、脚本 ${data.scripts.size} 个、自定义键位 ${data.customPads.size} 个、AI 接口 ${data.aiApiProfiles.size} 个、对话记录 ${data.aiChatMessages.size} 条，以及全部应用偏好设置。"
+                pendingImportConfirm = rawJson to summary
+                true
+            },
+            onFailure = { err ->
+                onInvalid(err.message ?: "无法识别的备份文件")
+                false
+            }
+        )
+    }
+
+    val openBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val raw = try {
+            context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+        } catch (_: Exception) {
+            ""
+        }
+        if (raw.isBlank()) {
+            statusMessage = false to "无法读取所选文件内容"
+        } else {
+            prepareImportPreview(raw) { msg ->
+                statusMessage = false to msg
+            }
+        }
+    }
+
+    Surface(
+        color = cardColor,
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.medium)
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Save,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "全部配置备份与恢复",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "完整导出或导入设置、快捷键、脚本、自定义键位与 AI 接口配置",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilledTonalButton(
+                    onClick = {
+                        onExportBackup { result ->
+                            result.fold(
+                                onSuccess = { json ->
+                                    pendingExportJson = json
+                                    val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.getDefault()).format(Date())
+                                    createBackupLauncher.launch("bluedeck_backup_$stamp.json")
+                                },
+                                onFailure = { err ->
+                                    statusMessage = false to (err.message ?: "导出失败")
+                                }
+                            )
+                        }
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("settings_export_backup_button")
+                ) {
+                    Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("导出全部配置")
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        openBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("settings_import_backup_button")
+                ) {
+                    Icon(Icons.Filled.UploadFile, contentDescription = null, modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("导入恢复配置")
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                TextButton(
+                    onClick = {
+                        onExportBackup { result ->
+                            result.fold(
+                                onSuccess = { json ->
+                                    clipboard.setText(AnnotatedString(json))
+                                    statusMessage = true to "已复制全部配置 JSON 到剪贴板"
+                                },
+                                onFailure = { err ->
+                                    statusMessage = false to (err.message ?: "导出失败")
+                                }
+                            )
+                        }
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("settings_copy_backup_button")
+                ) {
+                    Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("复制备份 JSON", style = MaterialTheme.typography.labelMedium)
+                }
+
+                TextButton(
+                    onClick = {
+                        pasteDraft = ""
+                        pasteError = null
+                        showPasteDialog = true
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("settings_paste_backup_button")
+                ) {
+                    Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("粘贴 JSON 恢复", style = MaterialTheme.typography.labelMedium)
+                }
+            }
+
+            statusMessage?.let { (ok, msg) ->
+                Surface(
+                    color = if (ok) {
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                    } else {
+                        MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f)
+                    },
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = msg,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (ok) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onErrorContainer
+                        },
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
+            }
+        }
+    }
+
+    if (showPasteDialog) {
+        AlertDialog(
+            onDismissRequest = { showPasteDialog = false },
+            title = { Text("粘贴配置备份 JSON") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        TextButton(
+                            onClick = {
+                                pasteDraft = clipboard.getText()?.text.orEmpty()
+                                pasteError = null
+                            }
+                        ) {
+                            Text("读取剪贴板")
+                        }
+                    }
+                    OutlinedTextField(
+                        value = pasteDraft,
+                        onValueChange = {
+                            pasteDraft = it
+                            pasteError = null
+                        },
+                        label = { Text("备份 JSON 内容") },
+                        minLines = 5,
+                        maxLines = 8,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_paste_backup_input")
+                    )
+                    pasteError?.let { err ->
+                        Text(
+                            text = err,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPasteDialog = false }) {
+                    Text("取消")
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        pasteError = null
+                        val valid = prepareImportPreview(pasteDraft) { errMsg ->
+                            pasteError = errMsg
+                        }
+                        if (valid) {
+                            showPasteDialog = false
+                        }
+                    },
+                    enabled = pasteDraft.isNotBlank()
+                ) {
+                    Text("解析备份")
+                }
+            }
+        )
+    }
+
+    val confirmTarget = pendingImportConfirm
+    if (confirmTarget != null) {
+        AlertDialog(
+            onDismissRequest = { pendingImportConfirm = null },
+            title = { Text("确认覆盖恢复全部配置？") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = confirmTarget.second,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "注意：恢复将替换当前保存的设置、快捷键、脚本、自定义键位和 AI 配置。",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingImportConfirm = null }) {
+                    Text("取消")
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val raw = confirmTarget.first
+                        pendingImportConfirm = null
+                        onImportBackup(raw) { ok, msg ->
+                            statusMessage = ok to msg
+                        }
+                    },
+                    modifier = Modifier.testTag("settings_confirm_restore_button")
+                ) {
+                    Text("确认恢复")
+                }
+            }
+        )
     }
 }
 

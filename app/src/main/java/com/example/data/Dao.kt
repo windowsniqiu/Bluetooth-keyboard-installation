@@ -24,6 +24,9 @@ interface ShortcutDao {
 
     @Query("DELETE FROM shortcuts WHERE id = :id")
     suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM shortcuts")
+    suspend fun deleteAll()
 }
 
 @Dao
@@ -52,6 +55,12 @@ interface MacroScriptDao {
 
     @Query("DELETE FROM macro_scripts WHERE id = :scriptId")
     suspend fun deleteScriptById(scriptId: Long)
+
+    @Query("DELETE FROM macro_steps")
+    suspend fun deleteAllSteps()
+
+    @Query("DELETE FROM macro_scripts")
+    suspend fun deleteAllScripts()
 
     @Transaction
     suspend fun saveScriptWithSteps(
@@ -90,6 +99,9 @@ interface CustomPadDao {
 
     @Query("DELETE FROM custom_pads WHERE id = :id")
     suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM custom_pads")
+    suspend fun deleteAll()
 }
 
 @Dao
@@ -102,6 +114,9 @@ interface AiApiProfileDao {
 
     @Query("DELETE FROM ai_api_profiles WHERE id = :id")
     suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM ai_api_profiles")
+    suspend fun deleteAll()
 }
 
 @Dao
