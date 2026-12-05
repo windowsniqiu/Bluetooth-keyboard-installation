@@ -81,6 +81,7 @@ data class KeyboardUiState(
 
 data class MacroExecutionState(
     val isRunning: Boolean = false,
+    val isPaused: Boolean = false,
     val scriptId: Long = 0L,
     val scriptName: String = "",
     val currentLoop: Int = 0,
@@ -175,6 +176,9 @@ class MainViewModel(
     private var aiChatJob: Job? = null
     private val aiChatClient = AiChatClient()
     private val liveScriptSpeeds = ConcurrentHashMap<Long, Float>()
+    private val isMacroPausedFlow = MutableStateFlow(false)
+    @Volatile
+    private var pendingJumpStepIndex: Int? = null
 
     private val mcpBridge = object : McpActionBridge {
         override suspend fun getStatusJson(): JSONObject {
@@ -191,6 +195,7 @@ class MainViewModel(
                 put("shortcutCount", currentShortcuts.size)
                 put("customPadCount", currentPads.size)
                 put("isMacroRunning", _macroExecution.value.isRunning)
+                put("isMacroPaused", _macroExecution.value.isPaused)
             }
         }
 
@@ -245,11 +250,27 @@ class MainViewModel(
             return true
         }
 
-        override suspend fun runScript(scriptId: Long): Boolean {
+        override suspend fun runScript(scriptId: Long, startStepIndex: Int): Boolean {
             val target = repository.macroScripts.first().firstOrNull { it.script.id == scriptId } ?: return false
             if (target.orderedSteps.isEmpty()) return false
-            this@MainViewModel.runScript(target)
+            this@MainViewModel.runScript(target, startStepIndex)
             return true
+        }
+
+        override suspend fun pauseScript(): Boolean {
+            val running = _macroExecution.value.isRunning && !_macroExecution.value.isPaused
+            if (running) {
+                this@MainViewModel.pauseScript()
+            }
+            return running
+        }
+
+        override suspend fun resumeScript(): Boolean {
+            val paused = _macroExecution.value.isRunning && _macroExecution.value.isPaused
+            if (paused) {
+                this@MainViewModel.resumeScript()
+            }
+            return paused
         }
 
         override suspend fun stopScript() {
@@ -985,10 +1006,30 @@ class MainViewModel(
         }
     }
 
-    fun runScript(scriptWithSteps: MacroScriptWithSteps) {
+    private suspend fun awaitIfMacroPaused() {
+        if (isMacroPausedFlow.value) {
+            isMacroPausedFlow.first { !it }
+        }
+    }
+
+    private suspend fun delayInterruptibly(totalMs: Long): Boolean {
+        var remaining = totalMs
+        while (remaining > 0L) {
+            awaitIfMacroPaused()
+            if (pendingJumpStepIndex != null) return false
+            val slice = minOf(remaining, 40L)
+            delay(slice)
+            remaining -= slice
+        }
+        return pendingJumpStepIndex == null
+    }
+
+    fun runScript(scriptWithSteps: MacroScriptWithSteps, startStepIndex: Int = 0) {
         val steps = scriptWithSteps.orderedSteps
         if (steps.isEmpty()) return
         macroJob?.cancel()
+        isMacroPausedFlow.value = false
+        pendingJumpStepIndex = null
 
         val script = scriptWithSteps.script
         val targetLoops = script.repeatCount
@@ -996,24 +1037,68 @@ class MainViewModel(
         macroJob = viewModelScope.launch {
             try {
                 var loopIndex = 1
+                var nextStartStep = startStepIndex.coerceIn(0, steps.lastIndex)
+                var skipPauseOnEntry = startStepIndex > 0
                 while (targetLoops == 0 || loopIndex <= targetLoops) {
-                    steps.forEachIndexed { idx, step ->
+                    val loopSteps = macroScripts.value
+                        .firstOrNull { it.script.id == script.id }
+                        ?.orderedSteps
+                        ?.takeIf { it.isNotEmpty() }
+                        ?: steps
+                    var stepIdx = nextStartStep.coerceIn(0, loopSteps.lastIndex)
+                    nextStartStep = 0
+                    while (stepIdx < loopSteps.size) {
+                        val initialJump = pendingJumpStepIndex
+                        if (initialJump != null) {
+                            pendingJumpStepIndex = null
+                            stepIdx = initialJump.coerceIn(0, loopSteps.lastIndex)
+                            skipPauseOnEntry = true
+                        }
+                        val liveSteps = macroScripts.value
+                            .firstOrNull { it.script.id == script.id }
+                            ?.orderedSteps
+                            ?.takeIf { it.isNotEmpty() }
+                            ?: loopSteps
+                        if (stepIdx >= liveSteps.size) break
+                        val step = liveSteps[stepIdx]
+                        if (step.pauseBefore && !skipPauseOnEntry) {
+                            isMacroPausedFlow.value = true
+                            hidController.releaseAll()
+                        }
+                        skipPauseOnEntry = false
+                        _macroExecution.value = MacroExecutionState(
+                            isRunning = true,
+                            isPaused = isMacroPausedFlow.value,
+                            scriptId = script.id,
+                            scriptName = script.name,
+                            currentLoop = loopIndex,
+                            totalLoops = targetLoops,
+                            currentStepIndex = stepIdx,
+                            totalSteps = liveSteps.size,
+                            currentStepLabel = step.label
+                        )
+                        awaitIfMacroPaused()
+                        val postPauseJump = pendingJumpStepIndex
+                        if (postPauseJump != null) {
+                            pendingJumpStepIndex = null
+                            stepIdx = postPauseJump.coerceIn(0, liveSteps.lastIndex)
+                            skipPauseOnEntry = true
+                            continue
+                        }
                         val activeSpeed = (
                             liveScriptSpeeds[script.id]
                                 ?: macroScripts.value.firstOrNull { it.script.id == script.id }?.script?.speedMultiplier
                                 ?: script.speedMultiplier
                             ).coerceIn(0.2f, 5.0f)
-                        _macroExecution.value = MacroExecutionState(
-                            isRunning = true,
-                            scriptId = script.id,
-                            scriptName = script.name,
-                            currentLoop = loopIndex,
-                            totalLoops = targetLoops,
-                            currentStepIndex = idx,
-                            totalSteps = steps.size,
-                            currentStepLabel = step.label
-                        )
                         executeSingleMacroStep(step, activeSpeed)
+                        val postStepJump = pendingJumpStepIndex
+                        if (postStepJump != null) {
+                            pendingJumpStepIndex = null
+                            stepIdx = postStepJump.coerceIn(0, liveSteps.lastIndex)
+                            skipPauseOnEntry = true
+                            continue
+                        }
+                        stepIdx++
                     }
                     loopIndex++
                 }
@@ -1021,6 +1106,8 @@ class MainViewModel(
                 hidController.releaseAll()
                 throw e
             } finally {
+                isMacroPausedFlow.value = false
+                pendingJumpStepIndex = null
                 _macroExecution.value = MacroExecutionState()
             }
         }
@@ -1041,7 +1128,11 @@ class MainViewModel(
             MacroStepType.TEXT -> {
                 hidController.sendTextSequential(
                     text = step.textContent,
-                    charDelayMs = scaledHoldMs
+                    charDelayMs = scaledHoldMs,
+                    onBeforeChar = {
+                        awaitIfMacroPaused()
+                        pendingJumpStepIndex == null
+                    }
                 )
             }
             MacroStepType.MEDIA -> {
@@ -1057,11 +1148,59 @@ class MainViewModel(
         }
         val postDelay = (step.delayAfterMs / safeSpeed).roundToLong().coerceAtLeast(0L)
         if (postDelay > 0L) {
-            delay(postDelay)
+            delayInterruptibly(postDelay)
+        }
+    }
+
+    fun pauseScript() {
+        val current = _macroExecution.value
+        if (!current.isRunning || current.isPaused) return
+        isMacroPausedFlow.value = true
+        hidController.releaseAll()
+        _macroExecution.value = current.copy(isPaused = true)
+    }
+
+    fun resumeScript() {
+        val current = _macroExecution.value
+        if (!current.isRunning || !current.isPaused) return
+        _macroExecution.value = current.copy(isPaused = false)
+        isMacroPausedFlow.value = false
+    }
+
+    fun jumpToScriptStep(stepIndex: Int, autoResume: Boolean = true) {
+        val current = _macroExecution.value
+        if (!current.isRunning) return
+        val targetSteps = macroScripts.value
+            .firstOrNull { it.script.id == current.scriptId }
+            ?.orderedSteps
+            ?: return
+        if (targetSteps.isEmpty()) return
+        val clamped = stepIndex.coerceIn(0, targetSteps.lastIndex)
+        pendingJumpStepIndex = clamped
+        _macroExecution.value = current.copy(
+            isPaused = !autoResume,
+            currentStepIndex = clamped,
+            totalSteps = targetSteps.size,
+            currentStepLabel = targetSteps[clamped].label
+        )
+        if (autoResume) {
+            isMacroPausedFlow.value = false
+        } else {
+            isMacroPausedFlow.value = true
+            hidController.releaseAll()
+        }
+    }
+
+    fun toggleStepPauseBefore(stepId: Long, pauseBefore: Boolean) {
+        if (stepId <= 0L) return
+        viewModelScope.launch {
+            repository.updateStepPauseBefore(stepId, pauseBefore)
         }
     }
 
     fun stopScript() {
+        isMacroPausedFlow.value = false
+        pendingJumpStepIndex = null
         macroJob?.cancel()
         macroJob = null
         hidController.releaseAll()

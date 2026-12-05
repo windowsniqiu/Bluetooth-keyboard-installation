@@ -38,6 +38,9 @@ class InputRepository(
     suspend fun updateScriptSpeed(scriptId: Long, speed: Float) =
         macroScriptDao.updateSpeedMultiplier(scriptId, speed)
 
+    suspend fun updateStepPauseBefore(stepId: Long, pauseBefore: Boolean) =
+        macroScriptDao.updateStepPauseBefore(stepId, pauseBefore)
+
     suspend fun duplicateScript(source: MacroScriptWithSteps): Long {
         val clonedScript = source.script.copy(
             id = 0L,

@@ -45,6 +45,9 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PauseCircle
+import androidx.compose.material.icons.filled.PauseCircleOutline
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Stop
@@ -54,6 +57,8 @@ import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -131,7 +136,11 @@ fun ScriptsScreen(
     scripts: List<MacroScriptWithSteps>,
     executionState: MacroExecutionState,
     hapticEnabled: Boolean = true,
-    onRunScript: (MacroScriptWithSteps) -> Unit,
+    onRunScript: (MacroScriptWithSteps, Int) -> Unit,
+    onPauseScript: () -> Unit = {},
+    onResumeScript: () -> Unit = {},
+    onJumpToStep: (Int, Boolean) -> Unit = { _, _ -> },
+    onToggleStepPauseBefore: (Long, Boolean) -> Unit = { _, _ -> },
     onStopScript: () -> Unit,
     onSaveScript: (MacroScriptEntity, List<MacroStepEntity>) -> Unit,
     onUpdateScriptSpeed: (scriptId: Long, speed: Float, persist: Boolean) -> Unit = { _, _, _ -> },
@@ -276,12 +285,17 @@ fun ScriptsScreen(
                 }
             }
             AnimatedVisibility(visible = executionState.isRunning) {
+                val accentColor = if (executionState.isPaused) {
+                    MaterialTheme.colorScheme.tertiary
+                } else {
+                    MaterialTheme.colorScheme.primary
+                }
                 Surface(
                     color = MaterialTheme.colorScheme.surface,
                     shape = MaterialTheme.shapes.medium,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .border(1.dp, MaterialTheme.colorScheme.primary, MaterialTheme.shapes.medium)
+                        .border(1.dp, accentColor, MaterialTheme.shapes.medium)
                         .testTag("macro_running_banner")
                 ) {
                     Column(
@@ -293,37 +307,101 @@ fun ScriptsScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
                                 val loopText = if (executionState.totalLoops == 0) {
                                     "第 ${executionState.currentLoop} 轮"
                                 } else {
                                     "${executionState.currentLoop}/${executionState.totalLoops} 轮"
                                 }
-                                Text(
-                                    text = "${executionState.scriptName} · $loopText",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = "${executionState.scriptName} · $loopText",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    Surface(
+                                        color = if (executionState.isPaused) {
+                                            MaterialTheme.colorScheme.tertiaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.primaryContainer
+                                        },
+                                        shape = RoundedCornerShape(4.dp)
+                                    ) {
+                                        Text(
+                                            text = if (executionState.isPaused) "已暂停" else "运行中",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (executionState.isPaused) {
+                                                MaterialTheme.colorScheme.onTertiaryContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.onPrimaryContainer
+                                            },
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
                                 Text(
                                     text = "步骤 ${executionState.currentStepIndex + 1}/${executionState.totalSteps}: ${executionState.currentStepLabel}",
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            Button(
-                                onClick = onStopScript,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.error,
-                                    contentColor = MaterialTheme.colorScheme.onError
-                                ),
-                                modifier = Modifier
-                                    .heightIn(min = 42.dp)
-                                    .testTag("stop_macro_banner_button")
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Filled.Stop, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("停止")
+                                if (executionState.isPaused) {
+                                    Button(
+                                        onClick = onResumeScript,
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                        modifier = Modifier
+                                            .heightIn(min = 42.dp)
+                                            .testTag("resume_macro_banner_button")
+                                    ) {
+                                        Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(3.dp))
+                                        Text("继续")
+                                    }
+                                } else {
+                                    FilledTonalButton(
+                                        onClick = onPauseScript,
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                        modifier = Modifier
+                                            .heightIn(min = 42.dp)
+                                            .testTag("pause_macro_banner_button")
+                                    ) {
+                                        Icon(Icons.Filled.Pause, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(3.dp))
+                                        Text("暂停")
+                                    }
+                                }
+                                Button(
+                                    onClick = onStopScript,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.error,
+                                        contentColor = MaterialTheme.colorScheme.onError
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                    modifier = Modifier
+                                        .heightIn(min = 42.dp)
+                                        .testTag("stop_macro_banner_button")
+                                ) {
+                                    Icon(Icons.Filled.Stop, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(3.dp))
+                                    Text("停止")
+                                }
                             }
                         }
 
@@ -332,8 +410,16 @@ fun ScriptsScreen(
                         } else 0f
                         LinearProgressIndicator(
                             progress = { progress },
+                            color = accentColor,
                             modifier = Modifier.fillMaxWidth().height(4.dp)
                         )
+                        if (executionState.isPaused) {
+                            Text(
+                                text = "已暂停于当前位置 · 可点击“继续”接着执行，或点击下方任意步骤切换执行位置",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.tertiary
+                            )
+                        }
                     }
                 }
             }
@@ -367,11 +453,18 @@ fun ScriptsScreen(
                 ) {
                     items(scripts, key = { it.script.id }) { item ->
                         val isThisRunning = executionState.isRunning && executionState.scriptId == item.script.id
+                        val isThisPaused = isThisRunning && executionState.isPaused
                         MacroScriptCard(
                             item = item,
                             isRunning = isThisRunning,
+                            isPaused = isThisPaused,
                             activeStepIndex = if (isThisRunning) executionState.currentStepIndex else -1,
-                            onRun = { onRunScript(item) },
+                            onRun = { onRunScript(item, 0) },
+                            onRunFromStep = { stepIdx -> onRunScript(item, stepIdx) },
+                            onPause = onPauseScript,
+                            onResume = onResumeScript,
+                            onJumpToStep = onJumpToStep,
+                            onToggleStepPauseBefore = onToggleStepPauseBefore,
                             onStop = onStopScript,
                             onEdit = {
                                 isCreatingNew = false
@@ -487,12 +580,19 @@ fun ScriptsScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MacroScriptCard(
     item: MacroScriptWithSteps,
     isRunning: Boolean,
+    isPaused: Boolean,
     activeStepIndex: Int,
     onRun: () -> Unit,
+    onRunFromStep: (Int) -> Unit,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
+    onJumpToStep: (Int, Boolean) -> Unit,
+    onToggleStepPauseBefore: (Long, Boolean) -> Unit,
     onStop: () -> Unit,
     onEdit: () -> Unit,
     onSpeedChange: (Float, Boolean) -> Unit,
@@ -504,6 +604,7 @@ private fun MacroScriptCard(
 ) {
     val steps = item.orderedSteps
     val stepRowState = rememberLazyListState()
+    var menuStepIndex by remember(item.script.id) { mutableIntStateOf(-1) }
     val loopLabel = when (item.script.repeatCount) {
         0 -> "无限循环"
         1 -> "单次"
@@ -523,7 +624,11 @@ private fun MacroScriptCard(
             .fillMaxWidth()
             .border(
                 width = if (isRunning) 1.5.dp else 1.dp,
-                color = if (isRunning) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                color = when {
+                    isRunning && isPaused -> MaterialTheme.colorScheme.tertiary
+                    isRunning -> MaterialTheme.colorScheme.primary
+                    else -> MaterialTheme.colorScheme.outlineVariant
+                },
                 shape = MaterialTheme.shapes.medium
             )
             .testTag("script_card_${item.script.id}")
@@ -582,26 +687,108 @@ private fun MacroScriptCard(
                         ) {
                             itemsIndexed(steps) { idx, step ->
                                 val isStepActive = isRunning && idx == activeStepIndex
-                                Surface(
-                                    color = if (isStepActive) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.surfaceVariant
-                                    },
-                                    shape = RoundedCornerShape(4.dp),
-                                    modifier = Modifier.border(
-                                        width = if (isStepActive) 1.5.dp else 1.dp,
-                                        color = if (isStepActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                                        shape = RoundedCornerShape(4.dp)
-                                    )
-                                ) {
-                                    Text(
-                                        text = "${idx + 1}. ${step.label}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = if (isStepActive) FontWeight.Bold else FontWeight.Normal,
-                                        color = if (isStepActive) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
-                                    )
+                                val isStepPaused = isStepActive && isPaused
+                                Box {
+                                    Surface(
+                                        onClick = { menuStepIndex = idx },
+                                        color = when {
+                                            isStepPaused -> MaterialTheme.colorScheme.tertiaryContainer
+                                            isStepActive -> MaterialTheme.colorScheme.primary
+                                            else -> MaterialTheme.colorScheme.surfaceVariant
+                                        },
+                                        shape = RoundedCornerShape(4.dp),
+                                        modifier = Modifier
+                                            .border(
+                                                width = if (isStepActive || step.pauseBefore) 1.5.dp else 1.dp,
+                                                color = when {
+                                                    isStepPaused -> MaterialTheme.colorScheme.tertiary
+                                                    isStepActive -> MaterialTheme.colorScheme.primary
+                                                    step.pauseBefore -> MaterialTheme.colorScheme.tertiary
+                                                    else -> MaterialTheme.colorScheme.outlineVariant
+                                                },
+                                                shape = RoundedCornerShape(4.dp)
+                                            )
+                                            .testTag("script_${item.script.id}_step_$idx")
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                                        ) {
+                                            if (isStepPaused || step.pauseBefore) {
+                                                Icon(
+                                                    imageVector = if (isStepPaused) Icons.Filled.Pause else Icons.Filled.PauseCircle,
+                                                    contentDescription = "暂停点",
+                                                    tint = when {
+                                                        isStepPaused -> MaterialTheme.colorScheme.onTertiaryContainer
+                                                        isStepActive -> MaterialTheme.colorScheme.onPrimary
+                                                        else -> MaterialTheme.colorScheme.tertiary
+                                                    },
+                                                    modifier = Modifier.size(12.dp)
+                                                )
+                                            }
+                                            Text(
+                                                text = "${idx + 1}. ${step.label}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = if (isStepActive || step.pauseBefore) FontWeight.Bold else FontWeight.Normal,
+                                                color = when {
+                                                    isStepPaused -> MaterialTheme.colorScheme.onTertiaryContainer
+                                                    isStepActive -> MaterialTheme.colorScheme.onPrimary
+                                                    else -> MaterialTheme.colorScheme.onSurface
+                                                }
+                                            )
+                                        }
+                                    }
+
+                                    DropdownMenu(
+                                        expanded = menuStepIndex == idx,
+                                        onDismissRequest = { menuStepIndex = -1 }
+                                    ) {
+                                        if (isRunning) {
+                                            DropdownMenuItem(
+                                                text = { Text("跳至第 ${idx + 1} 步并开始") },
+                                                leadingIcon = { Icon(Icons.Filled.PlayArrow, contentDescription = null) },
+                                                onClick = {
+                                                    menuStepIndex = -1
+                                                    onJumpToStep(idx, true)
+                                                }
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("停在第 ${idx + 1} 步（暂停）") },
+                                                leadingIcon = { Icon(Icons.Filled.Pause, contentDescription = null) },
+                                                onClick = {
+                                                    menuStepIndex = -1
+                                                    onJumpToStep(idx, false)
+                                                }
+                                            )
+                                        } else {
+                                            DropdownMenuItem(
+                                                text = { Text("从第 ${idx + 1} 步开始运行") },
+                                                leadingIcon = { Icon(Icons.Filled.PlayArrow, contentDescription = null) },
+                                                onClick = {
+                                                    menuStepIndex = -1
+                                                    onRunFromStep(idx)
+                                                }
+                                            )
+                                        }
+                                        if (step.id > 0L) {
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(if (step.pauseBefore) "取消在此步自动暂停" else "运行到此步时自动暂停")
+                                                },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        if (step.pauseBefore) Icons.Filled.PauseCircle else Icons.Filled.PauseCircleOutline,
+                                                        contentDescription = null
+                                                    )
+                                                },
+                                                onClick = {
+                                                    menuStepIndex = -1
+                                                    onToggleStepPauseBefore(step.id, !step.pauseBefore)
+                                                }
+                                            )
+                                        }
+                                    }
                                 }
                                 if (idx < steps.lastIndex) {
                                     Spacer(Modifier.width(4.dp))
@@ -625,33 +812,41 @@ private fun MacroScriptCard(
                 )
             }
 
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
                     IconButton(
                         onClick = onEdit,
-                        modifier = Modifier.testTag("edit_script_${item.script.id}")
+                        modifier = Modifier
+                            .size(40.dp)
+                            .testTag("edit_script_${item.script.id}")
                     ) {
                         Icon(Icons.Filled.Edit, contentDescription = "编辑脚本", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     IconButton(
                         onClick = onDuplicate,
-                        modifier = Modifier.testTag("duplicate_script_${item.script.id}")
+                        modifier = Modifier
+                            .size(40.dp)
+                            .testTag("duplicate_script_${item.script.id}")
                     ) {
                         Icon(Icons.Filled.ContentCopy, contentDescription = "复制脚本", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     IconButton(
                         onClick = onExport,
-                        modifier = Modifier.testTag("export_script_${item.script.id}")
+                        modifier = Modifier
+                            .size(40.dp)
+                            .testTag("export_script_${item.script.id}")
                     ) {
                         Icon(Icons.Filled.Download, contentDescription = "导出脚本", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     IconButton(
                         onClick = onDelete,
-                        modifier = Modifier.testTag("delete_script_${item.script.id}")
+                        modifier = Modifier
+                            .size(40.dp)
+                            .testTag("delete_script_${item.script.id}")
                     ) {
                         Icon(
                             Icons.Filled.Delete,
@@ -662,19 +857,50 @@ private fun MacroScriptCard(
                 }
 
                 if (isRunning) {
-                    Button(
-                        onClick = onStop,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.error,
-                            contentColor = MaterialTheme.colorScheme.onError
-                        ),
-                        modifier = Modifier
-                            .heightIn(min = 42.dp)
-                            .testTag("stop_script_${item.script.id}")
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Filled.Stop, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("停止")
+                        if (isPaused) {
+                            Button(
+                                onClick = onResume,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier
+                                    .heightIn(min = 42.dp)
+                                    .testTag("resume_script_${item.script.id}")
+                            ) {
+                                Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("继续")
+                            }
+                        } else {
+                            FilledTonalButton(
+                                onClick = onPause,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier
+                                    .heightIn(min = 42.dp)
+                                    .testTag("pause_script_${item.script.id}")
+                            ) {
+                                Icon(Icons.Filled.Pause, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("暂停")
+                            }
+                        }
+                        Button(
+                            onClick = onStop,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.error,
+                                contentColor = MaterialTheme.colorScheme.onError
+                            ),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .heightIn(min = 42.dp)
+                                .testTag("stop_script_${item.script.id}")
+                        ) {
+                            Icon(Icons.Filled.Stop, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("停止")
+                        }
                     }
                 } else {
                     Button(
@@ -1248,14 +1474,27 @@ fun ScriptEditorSheet(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
-                                            text = "${MacroStepType.fromRaw(step.stepType).label} · 间隔 ${step.delayAfterMs}ms",
+                                            text = "${MacroStepType.fromRaw(step.stepType).label} · 间隔 ${step.delayAfterMs}ms${if (step.pauseBefore) " · 运行前暂停" else ""}",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            color = if (step.pauseBefore) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                 }
 
                                 Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(
+                                        onClick = {
+                                            steps[index] = step.copy(pauseBefore = !step.pauseBefore)
+                                        },
+                                        modifier = Modifier.size(34.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (step.pauseBefore) Icons.Filled.PauseCircle else Icons.Filled.PauseCircleOutline,
+                                            contentDescription = if (step.pauseBefore) "取消运行前暂停" else "运行到此步前暂停",
+                                            tint = if (step.pauseBefore) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
                                     IconButton(
                                         onClick = { editingStepDelayIndex = index },
                                         modifier = Modifier.size(34.dp)

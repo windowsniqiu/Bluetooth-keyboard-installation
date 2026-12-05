@@ -61,7 +61,7 @@ class AppBackupCodecTest {
             MacroScriptWithSteps(
                 script = MacroScriptEntity(id = 2L, name = "测试宏", description = "desc", repeatCount = 3, speedMultiplier = 1.5f),
                 steps = listOf(
-                    MacroStepEntity(scriptId = 2L, stepOrder = 0, stepType = MacroStepType.TEXT.raw, label = "文本", textContent = "hi")
+                    MacroStepEntity(scriptId = 2L, stepOrder = 0, stepType = MacroStepType.TEXT.raw, label = "文本", textContent = "hi", pauseBefore = true)
                 )
             )
         )
@@ -98,6 +98,7 @@ class AppBackupCodecTest {
         assertEquals(1, decoded.scripts.size)
         assertEquals(1.5f, decoded.scripts.first().first.speedMultiplier, 0.01f)
         assertEquals(1, decoded.scripts.first().second.size)
+        assertEquals(true, decoded.scripts.first().second.first().pauseBefore)
         assertEquals(1, decoded.customPads.size)
         assertEquals(1, decoded.aiApiProfiles.size)
         assertEquals("sk-test", decoded.aiApiProfiles.first().apiKey)

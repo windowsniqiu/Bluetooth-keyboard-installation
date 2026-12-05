@@ -54,7 +54,9 @@ interface McpActionBridge {
         steps: List<MacroStepEntity>
     ): Long
     suspend fun deleteScript(scriptId: Long): Boolean
-    suspend fun runScript(scriptId: Long): Boolean
+    suspend fun runScript(scriptId: Long, startStepIndex: Int = 0): Boolean
+    suspend fun pauseScript(): Boolean
+    suspend fun resumeScript(): Boolean
     suspend fun stopScript()
     suspend fun listShortcutsJson(): JSONArray
     suspend fun saveShortcut(
@@ -461,9 +463,24 @@ class LocalMcpServer(
 
                 "run_script" -> {
                     val scriptId = args.optLong("scriptId", -1L)
-                    val started = bridge.runScript(scriptId)
+                    val startStepIndex = args.optInt("startStepIndex", 0).coerceAtLeast(0)
+                    val started = bridge.runScript(scriptId, startStepIndex)
                     if (!started) return toolError("未找到可执行的脚本或步骤为空: $scriptId")
-                    JSONObject().put("started", true).put("scriptId", scriptId).toString(2)
+                    JSONObject().apply {
+                        put("started", true)
+                        put("scriptId", scriptId)
+                        put("startStepIndex", startStepIndex)
+                    }.toString(2)
+                }
+
+                "pause_script" -> {
+                    val paused = bridge.pauseScript()
+                    JSONObject().put("paused", paused).toString(2)
+                }
+
+                "resume_script" -> {
+                    val resumed = bridge.resumeScript()
+                    JSONObject().put("resumed", resumed).toString(2)
                 }
 
                 "stop_script" -> {
@@ -574,6 +591,7 @@ class LocalMcpServer(
                 val stepType = MacroStepType.fromRaw(obj.optString("stepType"))
                 val delayMs = obj.optInt("delayAfterMs", defaultDelay).coerceIn(0, 60000)
                 val holdMs = obj.optInt("holdMs", 32).coerceIn(0, 5000)
+                val pauseBefore = obj.optBoolean("pauseBefore", false)
                 when (stepType) {
                     MacroStepType.TEXT -> {
                         val content = obj.optString("textContent", "")
@@ -586,7 +604,8 @@ class LocalMcpServer(
                                 label = label,
                                 textContent = content,
                                 delayAfterMs = delayMs,
-                                holdMs = holdMs
+                                holdMs = holdMs,
+                                pauseBefore = pauseBefore
                             )
                         )
                     }
@@ -600,7 +619,8 @@ class LocalMcpServer(
                                 stepType = MacroStepType.DELAY.raw,
                                 label = label,
                                 delayAfterMs = delayMs,
-                                holdMs = 0
+                                holdMs = 0,
+                                pauseBefore = pauseBefore
                             )
                         )
                     }
@@ -618,7 +638,8 @@ class LocalMcpServer(
                                 label = label,
                                 consumerCode = consumerCodeOr(consumerKey),
                                 delayAfterMs = delayMs,
-                                holdMs = holdMs
+                                holdMs = holdMs,
+                                pauseBefore = pauseBefore
                             )
                         )
                     }
@@ -646,7 +667,8 @@ class LocalMcpServer(
                                 modifierMask = modMask,
                                 hidKeyCode = hidCode,
                                 delayAfterMs = delayMs,
-                                holdMs = holdMs
+                                holdMs = holdMs,
+                                pauseBefore = pauseBefore
                             )
                         )
                     }
@@ -743,6 +765,7 @@ class LocalMcpServer(
                 put("textContent", prop("string", "Text for TEXT stepType"))
                 put("delayAfterMs", prop("integer", "Delay in milliseconds after step"))
                 put("holdMs", prop("integer", "Hold duration in milliseconds"))
+                put("pauseBefore", prop("boolean", "Auto-pause execution right before running this step"))
             })
             put("required", JSONArray(listOf("stepType")))
         }
@@ -767,7 +790,12 @@ class LocalMcpServer(
                 put("steps", JSONObject().put("type", "array").put("items", stepSchema))
             }, listOf("scriptId")))
             put(tool("delete_script", "Delete a macro script by scriptId.", JSONObject().put("scriptId", prop("integer", "Script ID")), listOf("scriptId")))
-            put(tool("run_script", "Execute a saved macro script over Bluetooth HID.", JSONObject().put("scriptId", prop("integer", "Script ID")), listOf("scriptId")))
+            put(tool("run_script", "Execute a saved macro script over Bluetooth HID, optionally starting from a 0-based step index.", JSONObject().apply {
+                put("scriptId", prop("integer", "Script ID"))
+                put("startStepIndex", prop("integer", "Optional 0-based step index to start from"))
+            }, listOf("scriptId")))
+            put(tool("pause_script", "Pause the currently running macro script at its current step.", JSONObject()))
+            put(tool("resume_script", "Resume the paused macro script from where it stopped.", JSONObject()))
             put(tool("stop_script", "Stop the currently running macro script.", JSONObject()))
             put(tool("list_shortcuts", "List all quick keyboard/media shortcuts.", JSONObject()))
             put(tool("save_shortcut", "Create or update a quick shortcut.", JSONObject().apply {

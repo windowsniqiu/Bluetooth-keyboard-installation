@@ -446,7 +446,13 @@ fun BlueDeckApp(viewModel: MainViewModel) {
                                 scripts = macroScripts,
                                 executionState = macroExecution,
                                 hapticEnabled = touchpadSettings.hapticFeedback,
-                                onRunScript = viewModel::runScript,
+                                onRunScript = { script, startStepIndex ->
+                                    viewModel.runScript(script, startStepIndex)
+                                },
+                                onPauseScript = viewModel::pauseScript,
+                                onResumeScript = viewModel::resumeScript,
+                                onJumpToStep = viewModel::jumpToScriptStep,
+                                onToggleStepPauseBefore = viewModel::toggleStepPauseBefore,
                                 onStopScript = viewModel::stopScript,
                                 onSaveScript = viewModel::saveScript,
                                 onUpdateScriptSpeed = viewModel::updateScriptSpeed,

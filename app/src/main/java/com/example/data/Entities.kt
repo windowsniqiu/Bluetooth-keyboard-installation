@@ -67,7 +67,8 @@ data class MacroStepEntity(
     val consumerCode: Int = 0,
     val textContent: String = "",
     val delayAfterMs: Int = 120,
-    val holdMs: Int = 35
+    val holdMs: Int = 35,
+    val pauseBefore: Boolean = false
 )
 
 data class MacroScriptWithSteps(

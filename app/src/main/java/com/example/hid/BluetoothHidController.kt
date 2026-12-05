@@ -548,8 +548,13 @@ class BluetoothHidController(context: Context) {
         sendKeyboardReport(0, intArrayOf())
     }
 
-    suspend fun sendTextSequential(text: String, charDelayMs: Long = 35L) {
+    suspend fun sendTextSequential(
+        text: String,
+        charDelayMs: Long = 35L,
+        onBeforeChar: (suspend () -> Boolean)? = null
+    ) {
         for (ch in text) {
+            if (onBeforeChar != null && !onBeforeChar()) return
             val mapping = HidKeyCodes.charToHidKey(ch) ?: continue
             tapKey(
                 modifierMask = mapping.first,

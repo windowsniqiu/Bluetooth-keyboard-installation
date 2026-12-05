@@ -66,6 +66,7 @@ object ScriptCodec {
             s.put("textContent", step.textContent)
             s.put("delayAfterMs", step.delayAfterMs)
             s.put("holdMs", step.holdMs)
+            s.put("pauseBefore", step.pauseBefore)
             stepsArray.put(s)
         }
         obj.put("steps", stepsArray)
@@ -100,7 +101,8 @@ object ScriptCodec {
                         consumerCode = s.optInt("consumerCode", 0),
                         textContent = s.optString("textContent", ""),
                         delayAfterMs = s.optInt("delayAfterMs", defaultDelay).coerceIn(0, 60000),
-                        holdMs = s.optInt("holdMs", 30).coerceIn(0, 5000)
+                        holdMs = s.optInt("holdMs", 30).coerceIn(0, 5000),
+                        pauseBefore = s.optBoolean("pauseBefore", false)
                     )
                 )
             }
