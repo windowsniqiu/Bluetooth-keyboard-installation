@@ -34,6 +34,8 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.VolumeDown
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lock
@@ -80,6 +82,7 @@ import com.example.viewmodel.KeyboardLayoutMode
 import com.example.viewmodel.KeyboardUiState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 private data class KeyButtonSpec(
     val label: String,
@@ -248,6 +251,7 @@ fun KeyboardScreen(
                                 isLatched = (state.latchedModifiers and HidKeyCodes.MOD_GUI) != 0,
                                 isLocked = (state.lockedModifiers and HidKeyCodes.MOD_GUI) != 0,
                                 haptics = haptics,
+                                horizontalSwipeMode = true,
                                 onStandaloneTap = { onTapModifier(HidKeyCodes.MOD_GUI, "Win") },
                                 onLock = { onSetModifierLock(HidKeyCodes.MOD_GUI, true) },
                                 onLatch = { onSetModifierLock(HidKeyCodes.MOD_GUI, false) },
@@ -667,6 +671,12 @@ private enum class ModifierDiscZone {
     LATCH_DOWN
 }
 
+private enum class ModifierHorizontalDiscZone {
+    NONE,
+    LATCH_LEFT,
+    LOCK_RIGHT
+}
+
 @Composable
 private fun ModifierKeyPill(
     label: String,
@@ -676,21 +686,25 @@ private fun ModifierKeyPill(
     onStandaloneTap: () -> Unit,
     onLock: () -> Unit,
     onLatch: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    horizontalSwipeMode: Boolean = false
 ) {
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
-    val thresholdPx = with(density) { 20.dp.toPx() }
+    val thresholdPx = with(density) { if (horizontalSwipeMode) 16.dp.toPx() else 20.dp.toPx() }
+    val horizontalSlopPx = with(density) { 10.dp.toPx() }
     val cancelSlopPx = with(density) { 18.dp.toPx() }
 
     val latestHaptics by rememberUpdatedState(haptics)
     val latestOnStandaloneTap by rememberUpdatedState(onStandaloneTap)
     val latestOnLock by rememberUpdatedState(onLock)
     val latestOnLatch by rememberUpdatedState(onLatch)
+    val latestHorizontalMode by rememberUpdatedState(horizontalSwipeMode)
 
     var isPressed by remember { mutableStateOf(false) }
     var showDisc by remember { mutableStateOf(false) }
     var discZone by remember { mutableStateOf(ModifierDiscZone.NONE) }
+    var horizontalZone by remember { mutableStateOf(ModifierHorizontalDiscZone.NONE) }
 
     val bgColor = when {
         isLocked -> MaterialTheme.colorScheme.primary
@@ -717,24 +731,29 @@ private fun ModifierKeyPill(
                 color = borderColor,
                 shape = RoundedCornerShape(6.dp)
             )
-            .pointerInput(Unit) {
+            .pointerInput(horizontalSwipeMode) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     isPressed = true
                     var discActive = false
+                    var currentX = down.position.x
                     var currentY = down.position.y
+                    var anchorX = down.position.x
                     var anchorY = down.position.y
                     var totalMoveBeforeDisc = 0f
                     var cancelledBeforeDisc = false
                     var selectedZone = ModifierDiscZone.NONE
+                    var selectedHorizontalZone = ModifierHorizontalDiscZone.NONE
 
                     val longPressJob = scope.launch {
                         delay(250L)
-                        if (!cancelledBeforeDisc) {
+                        if (!cancelledBeforeDisc && !discActive) {
                             discActive = true
+                            anchorX = currentX
                             anchorY = currentY
                             showDisc = true
                             discZone = ModifierDiscZone.NONE
+                            horizontalZone = ModifierHorizontalDiscZone.NONE
                             latestHaptics.longPress()
                         }
                     }
@@ -748,27 +767,69 @@ private fun ModifierKeyPill(
                             }
                             val primary = activeChanges.first()
                             val delta = primary.positionChange()
+                            currentX = primary.position.x
                             currentY = primary.position.y
 
                             if (!discActive) {
-                                totalMoveBeforeDisc += delta.getDistance()
-                                if (totalMoveBeforeDisc > cancelSlopPx) {
-                                    cancelledBeforeDisc = true
-                                    longPressJob.cancel()
+                                if (latestHorizontalMode) {
+                                    val totalDx = currentX - down.position.x
+                                    val totalDy = currentY - down.position.y
+                                    if (abs(totalDx) >= horizontalSlopPx && abs(totalDx) >= abs(totalDy)) {
+                                        discActive = true
+                                        longPressJob.cancel()
+                                        anchorX = down.position.x
+                                        showDisc = true
+                                        primary.consume()
+                                        val nextH = when {
+                                            totalDx > thresholdPx -> ModifierHorizontalDiscZone.LOCK_RIGHT
+                                            totalDx < -thresholdPx -> ModifierHorizontalDiscZone.LATCH_LEFT
+                                            else -> ModifierHorizontalDiscZone.NONE
+                                        }
+                                        selectedHorizontalZone = nextH
+                                        horizontalZone = nextH
+                                        if (nextH != ModifierHorizontalDiscZone.NONE) {
+                                            latestHaptics.tap()
+                                        }
+                                    } else if (abs(totalDy) > cancelSlopPx) {
+                                        cancelledBeforeDisc = true
+                                        longPressJob.cancel()
+                                    }
+                                } else {
+                                    totalMoveBeforeDisc += delta.getDistance()
+                                    if (totalMoveBeforeDisc > cancelSlopPx) {
+                                        cancelledBeforeDisc = true
+                                        longPressJob.cancel()
+                                    }
                                 }
                             } else {
                                 primary.consume()
-                                val dy = currentY - anchorY
-                                val nextZone = when {
-                                    dy < -thresholdPx -> ModifierDiscZone.LOCK_UP
-                                    dy > thresholdPx -> ModifierDiscZone.LATCH_DOWN
-                                    else -> ModifierDiscZone.NONE
-                                }
-                                if (nextZone != selectedZone) {
-                                    selectedZone = nextZone
-                                    discZone = nextZone
-                                    if (nextZone != ModifierDiscZone.NONE) {
-                                        latestHaptics.tap()
+                                if (latestHorizontalMode) {
+                                    val dx = currentX - anchorX
+                                    val nextH = when {
+                                        dx > thresholdPx -> ModifierHorizontalDiscZone.LOCK_RIGHT
+                                        dx < -thresholdPx -> ModifierHorizontalDiscZone.LATCH_LEFT
+                                        else -> ModifierHorizontalDiscZone.NONE
+                                    }
+                                    if (nextH != selectedHorizontalZone) {
+                                        selectedHorizontalZone = nextH
+                                        horizontalZone = nextH
+                                        if (nextH != ModifierHorizontalDiscZone.NONE) {
+                                            latestHaptics.tap()
+                                        }
+                                    }
+                                } else {
+                                    val dy = currentY - anchorY
+                                    val nextZone = when {
+                                        dy < -thresholdPx -> ModifierDiscZone.LOCK_UP
+                                        dy > thresholdPx -> ModifierDiscZone.LATCH_DOWN
+                                        else -> ModifierDiscZone.NONE
+                                    }
+                                    if (nextZone != selectedZone) {
+                                        selectedZone = nextZone
+                                        discZone = nextZone
+                                        if (nextZone != ModifierDiscZone.NONE) {
+                                            latestHaptics.tap()
+                                        }
                                     }
                                 }
                             }
@@ -778,19 +839,34 @@ private fun ModifierKeyPill(
                         isPressed = false
                         showDisc = false
                         discZone = ModifierDiscZone.NONE
+                        horizontalZone = ModifierHorizontalDiscZone.NONE
                     }
 
                     if (discActive) {
-                        when (selectedZone) {
-                            ModifierDiscZone.LOCK_UP -> {
-                                latestHaptics.tap()
-                                latestOnLock()
+                        if (latestHorizontalMode) {
+                            when (selectedHorizontalZone) {
+                                ModifierHorizontalDiscZone.LOCK_RIGHT -> {
+                                    latestHaptics.tap()
+                                    latestOnLock()
+                                }
+                                ModifierHorizontalDiscZone.LATCH_LEFT -> {
+                                    latestHaptics.tap()
+                                    latestOnLatch()
+                                }
+                                ModifierHorizontalDiscZone.NONE -> Unit
                             }
-                            ModifierDiscZone.LATCH_DOWN -> {
-                                latestHaptics.tap()
-                                latestOnLatch()
+                        } else {
+                            when (selectedZone) {
+                                ModifierDiscZone.LOCK_UP -> {
+                                    latestHaptics.tap()
+                                    latestOnLock()
+                                }
+                                ModifierDiscZone.LATCH_DOWN -> {
+                                    latestHaptics.tap()
+                                    latestOnLatch()
+                                }
+                                ModifierDiscZone.NONE -> Unit
                             }
-                            ModifierDiscZone.NONE -> Unit
                         }
                     } else if (!cancelledBeforeDisc) {
                         latestHaptics.tap()
@@ -802,7 +878,7 @@ private fun ModifierKeyPill(
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(3.dp)
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             if (isLocked) {
                 Icon(
@@ -819,6 +895,13 @@ private fun ModifierKeyPill(
                     color = textColor,
                     maxLines = 1
                 )
+            } else if (horizontalSwipeMode) {
+                Icon(
+                    imageVector = Icons.Filled.ChevronLeft,
+                    contentDescription = null,
+                    tint = textColor.copy(alpha = 0.55f),
+                    modifier = Modifier.size(11.dp)
+                )
             }
             Text(
                 text = label,
@@ -828,23 +911,152 @@ private fun ModifierKeyPill(
                 maxLines = 1,
                 softWrap = false
             )
+            if (!isLocked && !isLatched && horizontalSwipeMode) {
+                Icon(
+                    imageVector = Icons.Filled.ChevronRight,
+                    contentDescription = null,
+                    tint = textColor.copy(alpha = 0.55f),
+                    modifier = Modifier.size(11.dp)
+                )
+            }
         }
 
         if (showDisc) {
-            Popup(
-                alignment = Alignment.Center,
-                offset = IntOffset(0, 0),
-                properties = PopupProperties(
-                    focusable = false,
-                    clippingEnabled = true
-                )
+            if (horizontalSwipeMode) {
+                Popup(
+                    alignment = Alignment.CenterStart,
+                    offset = IntOffset(
+                        with(density) { 42.dp.roundToPx() },
+                        with(density) { (-48).dp.roundToPx() }
+                    ),
+                    properties = PopupProperties(
+                        focusable = false,
+                        clippingEnabled = true
+                    )
+                ) {
+                    ModifierHorizontalActionDisc(
+                        keyLabel = label,
+                        isLocked = isLocked,
+                        isLatched = isLatched,
+                        activeZone = horizontalZone
+                    )
+                }
+            } else {
+                Popup(
+                    alignment = Alignment.Center,
+                    offset = IntOffset(0, 0),
+                    properties = PopupProperties(
+                        focusable = false,
+                        clippingEnabled = true
+                    )
+                ) {
+                    ModifierActionDisc(
+                        keyLabel = label,
+                        isLocked = isLocked,
+                        isLatched = isLatched,
+                        activeZone = discZone
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModifierHorizontalActionDisc(
+    keyLabel: String,
+    isLocked: Boolean,
+    isLatched: Boolean,
+    activeZone: ModifierHorizontalDiscZone
+) {
+    val leftSelected = activeZone == ModifierHorizontalDiscZone.LATCH_LEFT
+    val rightSelected = activeZone == ModifierHorizontalDiscZone.LOCK_RIGHT
+
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        shadowElevation = 10.dp,
+        tonalElevation = 4.dp,
+        color = MaterialTheme.colorScheme.surface,
+        modifier = Modifier
+            .width(196.dp)
+            .height(54.dp)
+            .border(1.5.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(22.dp))
+    ) {
+        Row(modifier = Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .background(
+                        if (leftSelected) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                    ),
+                contentAlignment = Alignment.Center
             ) {
-                ModifierActionDisc(
-                    keyLabel = label,
-                    isLocked = isLocked,
-                    isLatched = isLatched,
-                    activeZone = discZone
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.ChevronLeft,
+                        contentDescription = null,
+                        tint = if (leftSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Text(
+                        text = if (isLatched) "取消单次" else "一次锁定",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (leftSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .width(38.dp)
+                    .fillMaxHeight()
+                    .background(MaterialTheme.colorScheme.surface),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = keyLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1
                 )
+            }
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .background(
+                        if (rightSelected) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = if (isLocked) "取消锁定" else "锁定",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (rightSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1
+                    )
+                    Icon(
+                        imageVector = Icons.Filled.ChevronRight,
+                        contentDescription = null,
+                        tint = if (rightSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
             }
         }
     }

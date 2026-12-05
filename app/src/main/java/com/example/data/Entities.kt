@@ -91,3 +91,39 @@ data class CustomPadEntity(
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis()
 )
+
+enum class AiApiFormat(val raw: String, val label: String) {
+    OPENAI_COMPAT("OPENAI_COMPAT", "OpenAI 兼容"),
+    GEMINI("GEMINI", "Gemini 原生"),
+    ANTHROPIC("ANTHROPIC", "Claude");
+
+    companion object {
+        fun fromRaw(raw: String): AiApiFormat =
+            entries.firstOrNull { it.raw == raw } ?: OPENAI_COMPAT
+    }
+}
+
+@Entity(tableName = "ai_api_profiles")
+data class AiApiProfileEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val format: String = AiApiFormat.OPENAI_COMPAT.raw,
+    val baseUrl: String,
+    val apiKey: String,
+    val modelName: String,
+    val systemPrompt: String = "",
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "ai_chat_messages")
+data class AiChatMessageEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val role: String,
+    val content: String,
+    val thinkingContent: String = "",
+    val modelLabel: String = "",
+    val thinkingLevelLabel: String = "",
+    val isError: Boolean = false,
+    val createdAt: Long = System.currentTimeMillis()
+)

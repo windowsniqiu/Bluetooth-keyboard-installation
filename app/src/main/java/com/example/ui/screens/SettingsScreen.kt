@@ -38,6 +38,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -139,6 +140,7 @@ fun SettingsScreen(
     onSetBackgroundKeepAlive: (Boolean) -> Unit = {},
     onSetAutoReconnect: (Boolean) -> Unit = {},
     onSetHidHeartbeatKeepAlive: (Boolean) -> Unit = {},
+    onSetAiAssistantEnabled: (Boolean) -> Unit = {},
     onSetMcpServerEnabled: (Boolean) -> Unit,
     onSetMcpServerPort: (Int) -> Unit,
     onOpenBluetoothSheet: () -> Unit,
@@ -233,6 +235,11 @@ fun SettingsScreen(
                         onSetAutoReconnect = onSetAutoReconnect,
                         onSetHidHeartbeatKeepAlive = onSetHidHeartbeatKeepAlive
                     )
+                    AiAssistantSection(
+                        enabled = settings.aiAssistantEnabled,
+                        cardColor = cardColor,
+                        onSetEnabled = onSetAiAssistantEnabled
+                    )
                     McpServerSection(
                         enabled = settings.mcpServerEnabled,
                         port = settings.mcpServerPort,
@@ -296,6 +303,11 @@ fun SettingsScreen(
                     onSetBackgroundKeepAlive = onSetBackgroundKeepAlive,
                     onSetAutoReconnect = onSetAutoReconnect,
                     onSetHidHeartbeatKeepAlive = onSetHidHeartbeatKeepAlive
+                )
+                AiAssistantSection(
+                    enabled = settings.aiAssistantEnabled,
+                    cardColor = cardColor,
+                    onSetEnabled = onSetAiAssistantEnabled
                 )
                 McpServerSection(
                     enabled = settings.mcpServerEnabled,
@@ -369,7 +381,7 @@ private fun UsageGuideDialog(onDismiss: () -> Unit) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 GuideBlock(
                     title = "2. 键盘与修饰键",
-                    body = "轻按 Ctrl / Shift / Alt / Win 可单独发送该按键（若已锁定则轻按释放）；长按约 0.25 秒会弹出控制圆盘，按住上滑可“锁定”（持续组合），下滑可“一次锁定”（仅对下一次按键生效）；顶部右侧重置按钮可一键释放所有按键。"
+                    body = "轻按 Ctrl / Shift / Alt / Win 可单独发送该按键（若已锁定则轻按释放）；长按约 0.25 秒会弹出控制圆盘，上滑“锁定”（持续组合）、下滑“一次锁定”（仅对下一次按键生效）。横屏模式下，Win 键改为直接左右滑动操作（右滑锁定、左滑一次锁定），防止底部边缘误触卡操作；顶部右侧重置按钮可一键释放所有按键。"
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 GuideBlock(
@@ -395,6 +407,11 @@ private fun UsageGuideDialog(onDismiss: () -> Unit) {
                 GuideBlock(
                     title = "7. 后台保活与防断开",
                     body = "连接电脑后会自动启用蓝牙设备前台保活服务，并通过空闲静默心跳与断线自动重连防止切后台被系统冻结断开。若在部分手机上长时间锁屏后仍被省电策略限制，请在“设置 → 后台保活与防断开”中点击“设为不受限制”，将本应用的电池优化改为“无限制 / 不优化”。"
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                GuideBlock(
+                    title = "8. 内置 AI 助手",
+                    body = "在“设置 → 内置 AI 助手”中开启后，底部导航栏会显示 AI 图标。进入 AI 页面可自由添加多个自定义 API（支持 OpenAI 兼容、Gemini 原生与 Claude 协议），对话时可在聊天框发送按钮左侧直接切换思考程度（关闭 / 低 / 中 / 高），AI 回复还支持一键复制到剪贴板或直接发送到电脑。"
                 )
             }
         },
@@ -1799,6 +1816,65 @@ private fun McpServerSection(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun AiAssistantSection(
+    enabled: Boolean,
+    cardColor: Color,
+    onSetEnabled: (Boolean) -> Unit
+) {
+    Surface(
+        color = cardColor,
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(
+                width = 1.dp,
+                color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                shape = MaterialTheme.shapes.medium
+            )
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 12.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.AutoAwesome,
+                    contentDescription = null,
+                    tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "内置 AI 功能",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = if (enabled) "已启用 · 底部栏已显示 AI 图标" else "已关闭 · 开启后可在底部进入 AI 对话与自定义 API",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            Switch(
+                checked = enabled,
+                onCheckedChange = onSetEnabled,
+                modifier = Modifier.testTag("ai_assistant_switch")
+            )
+        }
     }
 }
 

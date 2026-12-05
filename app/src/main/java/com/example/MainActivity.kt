@@ -22,12 +22,14 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.TouchApp
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.Settings
@@ -80,6 +82,7 @@ import com.example.ui.components.BluetoothConnectionSheet
 import com.example.ui.components.BootLoadingOverlay
 import com.example.ui.components.CustomBackgroundLayer
 import com.example.ui.components.HidStatusTopBar
+import com.example.ui.screens.AiChatScreen
 import com.example.ui.screens.CustomPadEditorOverlay
 import com.example.ui.screens.CustomPadPlayOverlay
 import com.example.ui.screens.CustomPadScreen
@@ -132,6 +135,13 @@ enum class DeckDestination(
         selectedIcon = Icons.Filled.SportsEsports,
         unselectedIcon = Icons.Outlined.SportsEsports,
         testTag = "nav_tab_custom_pad"
+    ),
+    AI(
+        route = "ai",
+        labelRes = R.string.nav_ai,
+        selectedIcon = Icons.Filled.AutoAwesome,
+        unselectedIcon = Icons.Outlined.AutoAwesome,
+        testTag = "nav_tab_ai"
     ),
     SETTINGS(
         route = "settings",
@@ -211,6 +221,9 @@ fun BlueDeckApp(viewModel: MainViewModel) {
     val playingCustomPad by viewModel.playingCustomPad.collectAsStateWithLifecycle()
     val mcpStatus by viewModel.mcpStatus.collectAsStateWithLifecycle()
     val isKeepAliveRunning by viewModel.isKeepAliveRunning.collectAsStateWithLifecycle()
+    val aiApiProfiles by viewModel.aiApiProfiles.collectAsStateWithLifecycle()
+    val aiChatMessages by viewModel.aiChatMessages.collectAsStateWithLifecycle()
+    val aiChatState by viewModel.aiChatState.collectAsStateWithLifecycle()
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, viewModel) {
@@ -228,6 +241,13 @@ fun BlueDeckApp(viewModel: MainViewModel) {
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
+    val visibleDestinations = remember(touchpadSettings.aiAssistantEnabled) {
+        if (touchpadSettings.aiAssistantEnabled) {
+            DeckDestination.entries
+        } else {
+            DeckDestination.entries.filter { it != DeckDestination.AI }
+        }
+    }
 
     var showBluetoothSheet by remember { mutableStateOf(false) }
 
@@ -238,6 +258,12 @@ fun BlueDeckApp(viewModel: MainViewModel) {
             }
             launchSingleTop = true
             restoreState = true
+        }
+    }
+
+    LaunchedEffect(touchpadSettings.aiAssistantEnabled, currentDestination?.route) {
+        if (!touchpadSettings.aiAssistantEnabled && currentDestination?.route == DeckDestination.AI.route) {
+            navigateToTab(DeckDestination.KEYBOARD.route)
         }
     }
 
@@ -293,7 +319,7 @@ fun BlueDeckApp(viewModel: MainViewModel) {
                             tonalElevation = 0.dp,
                             windowInsets = WindowInsets.navigationBars
                         ) {
-                            DeckDestination.entries.forEach { dest ->
+                            visibleDestinations.forEach { dest ->
                                 val selected = currentDestination?.hierarchy?.any { it.route == dest.route } == true
                                 NavigationBarItem(
                                     selected = selected,
@@ -307,7 +333,9 @@ fun BlueDeckApp(viewModel: MainViewModel) {
                                     label = {
                                         Text(
                                             text = stringResource(dest.labelRes),
-                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = if (visibleDestinations.size > 6) 9.5.sp else 10.sp
+                                            ),
                                             maxLines = 1,
                                             softWrap = false
                                         )
@@ -339,7 +367,7 @@ fun BlueDeckApp(viewModel: MainViewModel) {
                         Column(
                             modifier = Modifier.verticalScroll(rememberScrollState())
                         ) {
-                            DeckDestination.entries.forEach { dest ->
+                            visibleDestinations.forEach { dest ->
                                 val selected = currentDestination?.hierarchy?.any { it.route == dest.route } == true
                                 NavigationRailItem(
                                     selected = selected,
@@ -440,6 +468,26 @@ fun BlueDeckApp(viewModel: MainViewModel) {
                                 onDeletePad = viewModel::deleteCustomPad
                             )
                         }
+                        composable(DeckDestination.AI.route) {
+                            AiChatScreen(
+                                profiles = aiApiProfiles,
+                                activeProfileId = touchpadSettings.activeAiApiId,
+                                thinkingLevel = touchpadSettings.aiThinkingLevel,
+                                messages = aiChatMessages,
+                                chatState = aiChatState,
+                                hapticEnabled = touchpadSettings.hapticFeedback,
+                                hasCustomBackground = hasBackground,
+                                onSelectProfile = viewModel::selectAiApiProfile,
+                                onSetThinkingLevel = viewModel::setAiThinkingLevel,
+                                onSaveProfile = viewModel::saveAiApiProfile,
+                                onDeleteProfile = viewModel::deleteAiApiProfile,
+                                onTestProfile = viewModel::testAiApiProfile,
+                                onSendMessage = viewModel::sendAiMessage,
+                                onStopGeneration = viewModel::stopAiGeneration,
+                                onClearChat = viewModel::clearAiChat,
+                                onSendTextToHost = viewModel::sendAiTextToHost
+                            )
+                        }
                         composable(DeckDestination.SETTINGS.route) {
                             SettingsScreen(
                                 settings = touchpadSettings,
@@ -463,6 +511,7 @@ fun BlueDeckApp(viewModel: MainViewModel) {
                                 onSetBackgroundKeepAlive = viewModel::setBackgroundKeepAlive,
                                 onSetAutoReconnect = viewModel::setAutoReconnect,
                                 onSetHidHeartbeatKeepAlive = viewModel::setHidHeartbeatKeepAlive,
+                                onSetAiAssistantEnabled = viewModel::setAiAssistantEnabled,
                                 onSetMcpServerEnabled = viewModel::setMcpServerEnabled,
                                 onSetMcpServerPort = viewModel::setMcpServerPort,
                                 onOpenBluetoothSheet = {

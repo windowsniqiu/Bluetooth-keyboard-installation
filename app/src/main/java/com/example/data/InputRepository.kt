@@ -8,11 +8,15 @@ class InputRepository(
     private val shortcutDao: ShortcutDao,
     private val macroScriptDao: MacroScriptDao,
     private val customPadDao: CustomPadDao,
+    private val aiApiProfileDao: AiApiProfileDao,
+    private val aiChatMessageDao: AiChatMessageDao,
     val preferencesRepository: PreferencesRepository
 ) {
     val shortcuts: Flow<List<ShortcutEntity>> = shortcutDao.observeAll()
     val macroScripts: Flow<List<MacroScriptWithSteps>> = macroScriptDao.observeAllWithSteps()
     val customPads: Flow<List<CustomPadEntity>> = customPadDao.observeAll()
+    val aiApiProfiles: Flow<List<AiApiProfileEntity>> = aiApiProfileDao.observeAll()
+    val aiChatMessages: Flow<List<AiChatMessageEntity>> = aiChatMessageDao.observeAll()
 
     suspend fun ensureSeededIfFirstLaunch() {
         val prefs = preferencesRepository.settingsFlow.first()
@@ -51,6 +55,23 @@ class InputRepository(
         customPadDao.upsert(pad.copy(updatedAt = System.currentTimeMillis()))
 
     suspend fun deleteCustomPad(id: Long) = customPadDao.deleteById(id)
+
+    suspend fun saveAiApiProfile(profile: AiApiProfileEntity): Long {
+        val now = System.currentTimeMillis()
+        val normalized = if (profile.id == 0L) {
+            profile.copy(createdAt = now, updatedAt = now)
+        } else {
+            profile.copy(updatedAt = now)
+        }
+        return aiApiProfileDao.upsert(normalized)
+    }
+
+    suspend fun deleteAiApiProfile(id: Long) = aiApiProfileDao.deleteById(id)
+
+    suspend fun insertAiChatMessage(message: AiChatMessageEntity): Long =
+        aiChatMessageDao.insert(message)
+
+    suspend fun clearAiChatMessages() = aiChatMessageDao.clearAll()
 
     private fun defaultShortcuts(): List<ShortcutEntity> = listOf(
         ShortcutEntity(

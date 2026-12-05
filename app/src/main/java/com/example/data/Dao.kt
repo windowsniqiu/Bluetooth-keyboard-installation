@@ -91,3 +91,27 @@ interface CustomPadDao {
     @Query("DELETE FROM custom_pads WHERE id = :id")
     suspend fun deleteById(id: Long)
 }
+
+@Dao
+interface AiApiProfileDao {
+    @Query("SELECT * FROM ai_api_profiles ORDER BY updatedAt DESC, id DESC")
+    fun observeAll(): Flow<List<AiApiProfileEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(item: AiApiProfileEntity): Long
+
+    @Query("DELETE FROM ai_api_profiles WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}
+
+@Dao
+interface AiChatMessageDao {
+    @Query("SELECT * FROM ai_chat_messages ORDER BY id ASC")
+    fun observeAll(): Flow<List<AiChatMessageEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(item: AiChatMessageEntity): Long
+
+    @Query("DELETE FROM ai_chat_messages")
+    suspend fun clearAll()
+}

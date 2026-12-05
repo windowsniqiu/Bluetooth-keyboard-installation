@@ -5,6 +5,10 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.ai.AiChatClient
+import com.example.data.AiApiProfileEntity
+import com.example.data.AiChatMessageEntity
+import com.example.data.AiThinkingLevel
 import com.example.data.AppDatabase
 import com.example.data.AppThemeColor
 import com.example.data.AppThemeMode
@@ -78,6 +82,11 @@ data class MacroExecutionState(
     val currentStepLabel: String = ""
 )
 
+data class AiChatUiState(
+    val isSending: Boolean = false,
+    val errorMessage: String? = null
+)
+
 class MainViewModel(
     private val appContext: Context,
     private val hidController: BluetoothHidController,
@@ -115,6 +124,20 @@ class MainViewModel(
             initialValue = emptyList()
         )
 
+    val aiApiProfiles: StateFlow<List<AiApiProfileEntity>> = repository.aiApiProfiles
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
+    val aiChatMessages: StateFlow<List<AiChatMessageEntity>> = repository.aiChatMessages
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
     private val _selectedCustomPadId = MutableStateFlow(0L)
     val selectedCustomPadId: StateFlow<Long> = _selectedCustomPadId.asStateFlow()
 
@@ -130,11 +153,16 @@ class MainViewModel(
     private val _macroExecution = MutableStateFlow(MacroExecutionState())
     val macroExecution: StateFlow<MacroExecutionState> = _macroExecution.asStateFlow()
 
+    private val _aiChatState = MutableStateFlow(AiChatUiState())
+    val aiChatState: StateFlow<AiChatUiState> = _aiChatState.asStateFlow()
+
     private val _isAppReady = MutableStateFlow(false)
     val isAppReady: StateFlow<Boolean> = _isAppReady.asStateFlow()
 
     private var macroJob: Job? = null
     private var textJob: Job? = null
+    private var aiChatJob: Job? = null
+    private val aiChatClient = AiChatClient()
     private val liveScriptSpeeds = ConcurrentHashMap<Long, Float>()
 
     private val mcpBridge = object : McpActionBridge {
@@ -624,6 +652,133 @@ class MainViewModel(
         viewModelScope.launch { repository.preferencesRepository.setHidHeartbeatKeepAlive(enabled) }
     }
 
+    fun setAiAssistantEnabled(enabled: Boolean) {
+        viewModelScope.launch { repository.preferencesRepository.setAiAssistantEnabled(enabled) }
+    }
+
+    fun selectAiApiProfile(id: Long) {
+        viewModelScope.launch { repository.preferencesRepository.setActiveAiApiId(id) }
+    }
+
+    fun setAiThinkingLevel(level: AiThinkingLevel) {
+        viewModelScope.launch { repository.preferencesRepository.setAiThinkingLevel(level) }
+    }
+
+    fun saveAiApiProfile(profile: AiApiProfileEntity) {
+        viewModelScope.launch {
+            val savedId = repository.saveAiApiProfile(profile)
+            if (profile.id == 0L || touchpadSettings.value.activeAiApiId == 0L) {
+                repository.preferencesRepository.setActiveAiApiId(savedId)
+            }
+        }
+    }
+
+    fun deleteAiApiProfile(id: Long) {
+        viewModelScope.launch {
+            repository.deleteAiApiProfile(id)
+            if (touchpadSettings.value.activeAiApiId == id) {
+                val fallback = repository.aiApiProfiles.first().firstOrNull { it.id != id }?.id ?: 0L
+                repository.preferencesRepository.setActiveAiApiId(fallback)
+            }
+        }
+    }
+
+    fun testAiApiProfile(profile: AiApiProfileEntity, onResult: (Boolean, String) -> Unit) {
+        viewModelScope.launch {
+            val res = aiChatClient.testConnection(profile)
+            res.fold(
+                onSuccess = { msg -> onResult(true, msg) },
+                onFailure = { err -> onResult(false, err.message ?: "连接失败") }
+            )
+        }
+    }
+
+    fun sendAiMessage(prompt: String) {
+        val cleanPrompt = prompt.trim()
+        if (cleanPrompt.isEmpty() || _aiChatState.value.isSending) return
+        val profiles = aiApiProfiles.value
+        val activeId = touchpadSettings.value.activeAiApiId
+        val activeProfile = profiles.firstOrNull { it.id == activeId } ?: profiles.firstOrNull()
+        if (activeProfile == null) {
+            _aiChatState.value = AiChatUiState(isSending = false, errorMessage = "请先添加至少一个自定义 AI API")
+            return
+        }
+        val thinkingLevel = touchpadSettings.value.aiThinkingLevel
+        val previousHistory = aiChatMessages.value
+
+        aiChatJob?.cancel()
+        aiChatJob = viewModelScope.launch {
+            _aiChatState.value = AiChatUiState(isSending = true, errorMessage = null)
+            repository.insertAiChatMessage(
+                AiChatMessageEntity(
+                    role = "user",
+                    content = cleanPrompt,
+                    thinkingLevelLabel = thinkingLevel.label
+                )
+            )
+            try {
+                val result = aiChatClient.sendChat(
+                    profile = activeProfile,
+                    history = previousHistory,
+                    userPrompt = cleanPrompt,
+                    thinkingLevel = thinkingLevel
+                )
+                result.fold(
+                    onSuccess = { completion ->
+                        repository.insertAiChatMessage(
+                            AiChatMessageEntity(
+                                role = "assistant",
+                                content = completion.content.ifBlank { "(空回复)" },
+                                thinkingContent = completion.thinkingContent,
+                                modelLabel = activeProfile.modelName,
+                                thinkingLevelLabel = thinkingLevel.label,
+                                isError = false
+                            )
+                        )
+                        _aiChatState.value = AiChatUiState(isSending = false, errorMessage = null)
+                    },
+                    onFailure = { err ->
+                        val msg = err.message ?: "请求失败"
+                        repository.insertAiChatMessage(
+                            AiChatMessageEntity(
+                                role = "assistant",
+                                content = "请求失败：$msg",
+                                modelLabel = activeProfile.modelName,
+                                thinkingLevelLabel = thinkingLevel.label,
+                                isError = true
+                            )
+                        )
+                        _aiChatState.value = AiChatUiState(isSending = false, errorMessage = msg)
+                    }
+                )
+            } catch (e: CancellationException) {
+                _aiChatState.value = AiChatUiState(isSending = false, errorMessage = null)
+                throw e
+            }
+        }
+    }
+
+    fun stopAiGeneration() {
+        aiChatJob?.cancel()
+        aiChatJob = null
+        _aiChatState.value = AiChatUiState(isSending = false, errorMessage = null)
+    }
+
+    fun clearAiChat() {
+        stopAiGeneration()
+        viewModelScope.launch {
+            repository.clearAiChatMessages()
+        }
+    }
+
+    fun sendAiTextToHost(text: String) {
+        if (text.isBlank()) return
+        textJob?.cancel()
+        textJob = viewModelScope.launch {
+            hidController.sendTextSequential(text, charDelayMs = 24L)
+        }
+    }
+
     // ==================== Custom Shortcuts ====================
 
     fun triggerShortcut(shortcut: ShortcutEntity) {
@@ -835,6 +990,7 @@ class MainViewModel(
         mcpServer.stop()
         macroJob?.cancel()
         textJob?.cancel()
+        aiChatJob?.cancel()
         if (!CustomPadOverlayService.isRunning && !HidKeepAliveService.isRunning) {
             hidController.release()
         }
@@ -852,6 +1008,8 @@ class MainViewModel(
                         db.shortcutDao(),
                         db.macroScriptDao(),
                         db.customPadDao(),
+                        db.aiApiProfileDao(),
+                        db.aiChatMessageDao(),
                         prefs
                     )
                     val hid = BluetoothHidController.getInstance(appContext)

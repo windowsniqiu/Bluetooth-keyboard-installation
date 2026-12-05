@@ -83,6 +83,18 @@ enum class CustomPadLaunchMode(val label: String) {
     }
 }
 
+enum class AiThinkingLevel(val label: String, val shortLabel: String, val description: String) {
+    OFF("关闭思考", "关闭", "直接输出回答，响应最快"),
+    LOW("低思考", "低", "轻量快速推理"),
+    MEDIUM("中思考", "中", "均衡思考深度与速度"),
+    HIGH("高思考", "高", "深度多步推理，适合复杂任务");
+
+    companion object {
+        fun fromName(name: String?): AiThinkingLevel =
+            entries.firstOrNull { it.name == name } ?: MEDIUM
+    }
+}
+
 data class ActiveBackgroundMedia(
     val path: String = "",
     val type: BackgroundMediaType = BackgroundMediaType.NONE
@@ -114,7 +126,10 @@ data class TouchpadSettings(
     val customPadLaunchMode: CustomPadLaunchMode = CustomPadLaunchMode.ASK,
     val backgroundKeepAlive: Boolean = true,
     val autoReconnect: Boolean = true,
-    val hidHeartbeatKeepAlive: Boolean = true
+    val hidHeartbeatKeepAlive: Boolean = true,
+    val aiAssistantEnabled: Boolean = false,
+    val activeAiApiId: Long = 0L,
+    val aiThinkingLevel: AiThinkingLevel = AiThinkingLevel.MEDIUM
 ) {
     fun resolveBackground(isLandscape: Boolean): ActiveBackgroundMedia {
         val (path, type) = when (backgroundOrientationMode) {
@@ -161,6 +176,9 @@ class PreferencesRepository(context: Context) {
         val BACKGROUND_KEEP_ALIVE = booleanPreferencesKey("background_keep_alive")
         val AUTO_RECONNECT = booleanPreferencesKey("auto_reconnect")
         val HID_HEARTBEAT_KEEP_ALIVE = booleanPreferencesKey("hid_heartbeat_keep_alive")
+        val AI_ASSISTANT_ENABLED = booleanPreferencesKey("ai_assistant_enabled")
+        val ACTIVE_AI_API_ID = androidx.datastore.preferences.core.longPreferencesKey("active_ai_api_id")
+        val AI_THINKING_LEVEL = stringPreferencesKey("ai_thinking_level")
     }
 
     val settingsFlow: Flow<TouchpadSettings> = dataStore.data.map { prefs ->
@@ -188,7 +206,10 @@ class PreferencesRepository(context: Context) {
             customPadLaunchMode = CustomPadLaunchMode.fromName(prefs[Keys.CUSTOM_PAD_LAUNCH_MODE]),
             backgroundKeepAlive = prefs[Keys.BACKGROUND_KEEP_ALIVE] ?: true,
             autoReconnect = prefs[Keys.AUTO_RECONNECT] ?: true,
-            hidHeartbeatKeepAlive = prefs[Keys.HID_HEARTBEAT_KEEP_ALIVE] ?: true
+            hidHeartbeatKeepAlive = prefs[Keys.HID_HEARTBEAT_KEEP_ALIVE] ?: true,
+            aiAssistantEnabled = prefs[Keys.AI_ASSISTANT_ENABLED] ?: false,
+            activeAiApiId = prefs[Keys.ACTIVE_AI_API_ID] ?: 0L,
+            aiThinkingLevel = AiThinkingLevel.fromName(prefs[Keys.AI_THINKING_LEVEL])
         )
     }
 
@@ -280,6 +301,18 @@ class PreferencesRepository(context: Context) {
 
     suspend fun setHidHeartbeatKeepAlive(enabled: Boolean) {
         dataStore.edit { it[Keys.HID_HEARTBEAT_KEEP_ALIVE] = enabled }
+    }
+
+    suspend fun setAiAssistantEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.AI_ASSISTANT_ENABLED] = enabled }
+    }
+
+    suspend fun setActiveAiApiId(id: Long) {
+        dataStore.edit { it[Keys.ACTIVE_AI_API_ID] = id }
+    }
+
+    suspend fun setAiThinkingLevel(level: AiThinkingLevel) {
+        dataStore.edit { it[Keys.AI_THINKING_LEVEL] = level.name }
     }
 
     suspend fun saveBackgroundFromUri(slot: BackgroundSlot, uri: Uri): Boolean = withContext(Dispatchers.IO) {
